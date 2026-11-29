@@ -1,0 +1,34 @@
+[
+  {
+    "schemaVersion": "backup-run/v1beta1",
+    "clusterIdentity": "cluster-lab-0001",
+    "policyId": "nightly",
+    "requestId": "scheduled-0001",
+    "objectKind": "postgresql",
+    "objectId": "inventory-db-01",
+    "namespace": null,
+    "objectName": "inventory",
+    "runId": "run-01",
+    "startedAt": "2026-11-29T01:00:00Z",
+    "endedAt": "2026-11-29T01:00:01Z",
+    "status": "publication-unknown",
+    "errorCode": "publication-unconfirmed",
+    "recoveryPointId": null
+  },
+  {
+    "schemaVersion": "backup-run/v1beta1",
+    "clusterIdentity": "cluster-lab-0001",
+    "policyId": "nightly",
+    "requestId": "scheduled-0001",
+    "objectKind": "postgresql",
+    "objectId": "inventory-db-01",
+    "namespace": null,
+    "objectName": "inventory",
+    "runId": "run-02",
+    "startedAt": "2026-11-29T01:00:02Z",
+    "endedAt": "2026-11-29T01:00:03Z",
+    "status": "published",
+    "errorCode": null,
+    "recoveryPointId": "point-01"
+  }
+]
