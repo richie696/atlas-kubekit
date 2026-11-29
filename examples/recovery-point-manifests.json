@@ -1,0 +1,74 @@
+[
+  {
+    "schemaVersion": "recovery-point/v1beta1",
+    "recoveryPointId": "point-01",
+    "clusterIdentity": "cluster-lab-0001",
+    "objectKind": "postgresql",
+    "namespace": null,
+    "objectName": "inventory",
+    "objectId": "inventory-db-01",
+    "policyId": "nightly",
+    "requestId": "scheduled-0001",
+    "runId": "run-01",
+    "targetId": "offsite-a",
+    "parametersSha256": "f96e4336573f0553bcd308a7d08f7ce6232409a982a58f79a2bf25691861a5fa",
+    "engineVersion": "postgresql-16.3",
+    "formatVersion": "pg-custom-1",
+    "dataAt": "2026-11-29T01:00:00Z",
+    "completedAt": "2026-11-29T01:00:01Z",
+    "artifact": {
+      "fileName": "inventory.dump.age",
+      "size": 256,
+      "sha256": "5341e6b2646979a70e57653007a1f310169421ec9bdd9f1a5648f75ade005af1",
+      "encryption": "age",
+      "recoveryKeyRef": "lab-key-v1"
+    }
+  },
+  {
+    "schemaVersion": "recovery-point/v1beta1",
+    "recoveryPointId": "point-02",
+    "clusterIdentity": "cluster-lab-0001",
+    "objectKind": "control-plane",
+    "namespace": null,
+    "objectName": "primary",
+    "objectId": "lab-control-01",
+    "policyId": "nightly",
+    "requestId": "scheduled-0002",
+    "runId": "run-cp",
+    "targetId": "offsite-a",
+    "parametersSha256": "e4a32134ec7f099e86a4e8f624f39fcbddce64f25eb85764ae15fd75496fb868",
+    "engineVersion": "etcd-3.6",
+    "formatVersion": "tar-1",
+    "dataAt": "2026-11-29T01:00:00Z",
+    "completedAt": "2026-11-29T01:00:01Z",
+    "artifact": {
+      "fileName": "payload.tar.age",
+      "size": 256,
+      "sha256": "5341e6b2646979a70e57653007a1f310169421ec9bdd9f1a5648f75ade005af1",
+      "encryption": "age",
+      "recoveryKeyRef": "lab-key-v1"
+    }
+  },
+  {
+    "schemaVersion": "recovery-point/v1beta1",
+    "recoveryPointId": "point-03",
+    "clusterIdentity": "cluster-lab-0001",
+    "objectKind": "persistentvolumeclaim",
+    "namespace": "app",
+    "objectName": "inventory",
+    "objectId": "pvc-lab-0001",
+    "policyId": "nightly",
+    "requestId": "scheduled-0003",
+    "runId": "run-vol",
+    "targetId": "offsite-a",
+    "parametersSha256": "17f1b4383f422631319b86c5b4e664b80f8bd970aab5d936e31689962e76e3bc",
+    "engineVersion": "longhorn-1.8",
+    "formatVersion": "native-1",
+    "dataAt": "2026-11-29T01:00:00Z",
+    "completedAt": "2026-11-29T01:00:01Z",
+    "artifact": {
+      "volumeName": "vol-lab-01",
+      "backupId": "backup-lab-01"
+    }
+  }
+]
