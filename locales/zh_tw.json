@@ -1445,6 +1445,8 @@
     "ops.monitoring.log_max_message_bytes": "通知全文最大位元組數（256–16384）",
     "ops.monitoring.grafana_explore_url": "選填：受保護的公開 HTTPS Grafana 根位址；留空時通知只包含記錄摘要",
     "ops.monitoring.loki_datasource_uid": "Grafana 中 Loki 資料來源 UID（設定 Explore 連結時必填）",
-    "ops.monitoring.grafana_org_id": "Grafana 組織 ID（預設 1）"
+    "ops.monitoring.grafana_org_id": "Grafana 組織 ID（預設 1）",
+    "ops.protection.request_conflict": "該請求或執行 ID 已存在衝突的保護操作記錄。",
+    "ops.protection.state_store": "無法讀取或更新私密保護操作歷史。"
   }
 }
