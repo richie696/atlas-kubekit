@@ -26,7 +26,7 @@ atlas_deploy_config_load() {
           CONFIG_NODES+=("$value"); CONFIG_IP[$value]="$address"; CONFIG_IFACE[$value]="$interface"
           CONFIG_DISK[$value]="$disk"; CONFIG_PIN[$value]="$pin"
           ;;
-        CLUSTER_NAME|SSH_USER|PROFILE|CLUSTER_PURPOSE|VIP|APP_INGRESS_VIP|API_PORT|VRRP_ID|POD_CIDR|SVC_CIDR|LB_STATS_ALLOWED_CIDR|LOCAL_REGISTRY_HOST)
+        CLUSTER_NAME|SSH_USER|PROFILE|CLUSTER_PURPOSE|VIP|APP_INGRESS_VIP|API_PORT|VRRP_ID|POD_CIDR|SVC_CIDR|LB_STATS_ALLOWED_CIDR|LOCAL_REGISTRY_HOST|K8S_IMAGE_REPOSITORY)
           CONFIG_VALUES[$field]="$value"
           ;;
         *) die "$(atlas_t phase02.config.invalid)" ;;

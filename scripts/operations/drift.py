@@ -78,11 +78,21 @@ def findings(config, observations):
             ("LOCAL_REGISTRY_HOST", "localRegistryHost"),
             ("SSH_USER", None),
         ]:
-            expected = data["ssh"]["user"] if key is None else cluster[key]
+            expected = data["ssh"]["user"] if key is None else cluster.get(key, "registry.k8s.io" if key == "imageRepository" else "")
             rows.append(
                 compare(name + ".saved-" + field, expected, saved["values"][field])
                 if saved.get("state") == "ok" and field in saved.get("values", {})
                 else Finding(name + ".saved-" + field, "UNVERIFIED", "ops.finding.unverified")
+            )
+        if "imageRepository" in cluster:
+            rows.append(
+                compare(
+                    name + ".saved-K8S_IMAGE_REPOSITORY",
+                    cluster["imageRepository"],
+                    saved["values"].get("K8S_IMAGE_REPOSITORY"),
+                )
+                if saved.get("state") == "ok" and "K8S_IMAGE_REPOSITORY" in saved.get("values", {})
+                else Finding(name + ".saved-K8S_IMAGE_REPOSITORY", "UNVERIFIED", "ops.finding.unverified")
             )
         if node["dataDevice"]:
             rows.append(

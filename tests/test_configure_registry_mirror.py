@@ -115,6 +115,8 @@ class RegistryStageTests(unittest.TestCase):
         self.assertIn('server = "https://quay.io"', quay)
         self.assertIn('[host."https://quay.m.daocloud.io"]', quay)
         self.assertIn('capabilities = ["pull", "resolve"]', quay)
+        self.assertIn('[host."https://quay.m.daocloud.io".header]', quay)
+        self.assertIn('User-Agent = "curl/8.5.0"', quay)
         local = (self.containerd / "certs.d" / self.registry / "hosts.toml").read_text(
             encoding="utf-8"
         )

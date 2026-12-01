@@ -133,6 +133,7 @@ networking:
   podSubnet: ${POD_CIDR}
   serviceSubnet: ${SVC_CIDR}
   dnsDomain: cluster.local
+imageRepository: ${IMAGE_REPOSITORY:-registry.k8s.io}
 EOF
 [ -n "$K8S_VERSION_ARG" ] && sed -i "/^kind: ClusterConfiguration$/a kubernetesVersion: ${K8S_VERSION_ARG}" "$KUBECONFIG_INIT"
 chmod 600 "$KUBECONFIG_INIT"

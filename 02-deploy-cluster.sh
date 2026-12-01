@@ -204,7 +204,7 @@ if [ -n "$CONFIG_INPUT" ]; then
   [ "$SSH_USER" = "${CONFIG_VALUES[SSH_USER]}" ] || die "$(atlas_t phase02.config.conflict)"
 fi
 [[ "$SSH_USER" =~ ^[a-z_][a-z0-9_-]*$ ]] && [ "$SSH_USER" != root ] || die 'Local phase-1 SSH user is invalid'
-VIP=10.20.1.9 API_PORT=6443 VRRP_ID=51 POD_CIDR=10.244.0.0/16 SVC_CIDR=10.96.0.0/12 APP_INGRESS_VIP="${APP_INGRESS_VIP:-}" LB_STATS_ALLOWED_CIDR="${LB_STATS_ALLOWED_CIDR:-}" LOCAL_REGISTRY_HOST="${LOCAL_REGISTRY_HOST:-}"
+VIP=10.20.1.9 API_PORT=6443 VRRP_ID=51 POD_CIDR=10.244.0.0/16 SVC_CIDR=10.96.0.0/12 APP_INGRESS_VIP="${APP_INGRESS_VIP:-}" LB_STATS_ALLOWED_CIDR="${LB_STATS_ALLOWED_CIDR:-}" LOCAL_REGISTRY_HOST="${LOCAL_REGISTRY_HOST:-}" K8S_IMAGE_REPOSITORY=registry.k8s.io
 LOCAL_REGISTRY_HOST_OVERRIDE="$LOCAL_REGISTRY_HOST"
 if [ -n "$CONFIG_INPUT" ]; then
   [ -z "$LOCAL_REGISTRY_HOST_OVERRIDE" ] || [ "$LOCAL_REGISTRY_HOST_OVERRIDE" = "${CONFIG_VALUES[LOCAL_REGISTRY_HOST]}" ] \
@@ -267,7 +267,7 @@ if [ -f "$CONF" ]; then
 elif [ -n "$CONFIG_INPUT" ]; then
   [ -t 0 ] && [ "${1:-}" != --resume ] || die 'The first run requires an interactive terminal'
   NODES=("${CONFIG_NODES[@]}")
-  for key in CLUSTER_NAME SSH_USER PROFILE CLUSTER_PURPOSE VIP APP_INGRESS_VIP API_PORT VRRP_ID POD_CIDR SVC_CIDR LB_STATS_ALLOWED_CIDR LOCAL_REGISTRY_HOST; do
+  for key in CLUSTER_NAME SSH_USER PROFILE CLUSTER_PURPOSE VIP APP_INGRESS_VIP API_PORT VRRP_ID POD_CIDR SVC_CIDR LB_STATS_ALLOWED_CIDR LOCAL_REGISTRY_HOST K8S_IMAGE_REPOSITORY; do
     printf -v "$key" '%s' "${CONFIG_VALUES[$key]}"
   done
   for n in "${CONFIG_NODES[@]}"; do
@@ -444,6 +444,39 @@ case "$CLUSTER_PURPOSE" in application|monitoring) ;; *) die "$(atlas_t phase02.
 if [ -f "$CONF" ] && ! grep -q '^CLUSTER_PURPOSE=' "$CONF"; then
   printf 'CLUSTER_PURPOSE=%q\n' "$CLUSTER_PURPOSE" >> "$CONF"
 fi
+if [ -n "$CONFIG_INPUT" ]; then
+  saved_image_repository="${K8S_IMAGE_REPOSITORY:-registry.k8s.io}"
+  desired_image_repository="${CONFIG_VALUES[K8S_IMAGE_REPOSITORY]}"
+  if [ "$saved_image_repository" != "$desired_image_repository" ]; then
+    run cp1 'test ! -s /etc/kubernetes/admin.conf' || die "Kubernetes image repository cannot change after control-plane initialization"
+    K8S_IMAGE_REPOSITORY="$desired_image_repository"
+    if [ -f "$CONF" ]; then
+      python3 - "$CONF" "$K8S_IMAGE_REPOSITORY" <<'PY'
+import os, pathlib, shlex, sys, tempfile
+path = pathlib.Path(sys.argv[1])
+value = sys.argv[2]
+lines = path.read_text().splitlines(keepends=True)
+replacement = f"K8S_IMAGE_REPOSITORY={shlex.quote(value)}\n"
+for index, line in enumerate(lines):
+    if line.startswith("K8S_IMAGE_REPOSITORY="):
+        lines[index] = replacement
+        break
+else:
+    lines.append(replacement)
+fd, temp_name = tempfile.mkstemp(prefix=".cluster.conf.", dir=path.parent)
+try:
+    with os.fdopen(fd, "w") as stream:
+        stream.writelines(lines)
+        stream.flush()
+        os.fsync(stream.fileno())
+    os.chmod(temp_name, 0o600)
+    os.replace(temp_name, path)
+finally:
+    if os.path.exists(temp_name): os.unlink(temp_name)
+PY
+    fi
+  fi
+fi
 atlas_deploy_guard_existing_cluster
 atlas_deploy_persist_name
 atlas_printf phase02.progress.check_nodes "${#NODES[@]}"; printf '\n'
@@ -592,7 +625,7 @@ if [ ! -f "$CONF" ]; then
   install -d -m 700 "$STATE"
   {
     printf 'NODES=('; for n in "${NODES[@]}"; do printf '%q ' "$n"; done; printf ')\n'
-    for v in CLUSTER_NAME SSH_USER PROFILE CLUSTER_PURPOSE VIP APP_INGRESS_VIP LB_STATS_ALLOWED_CIDR LOCAL_REGISTRY_HOST API_PORT VRRP_ID POD_CIDR SVC_CIDR AUTH_PASS; do printf '%s=%q\n' "$v" "${!v}"; done
+    for v in CLUSTER_NAME SSH_USER PROFILE CLUSTER_PURPOSE VIP APP_INGRESS_VIP LB_STATS_ALLOWED_CIDR LOCAL_REGISTRY_HOST K8S_IMAGE_REPOSITORY API_PORT VRRP_ID POD_CIDR SVC_CIDR AUTH_PASS; do printf '%s=%q\n' "$v" "${!v}"; done
     for n in "${NODES[@]}"; do printf 'IP[%q]=%q\n' "$n" "${IP[$n]}"; done
     for n in "${NODES[@]}"; do
       printf 'NODE_IFACE[%q]=%q\nNODE_HOME[%q]=%q\nPUB[%q]=%q\n' \
@@ -752,7 +785,7 @@ finally:
 PY
 fi
 if ! run cp1 'test -s /etc/kubernetes/admin.conf'; then
-  run cp1 "if [ -f /var/lib/k8s-deploy/materials.json ]; then python3 /usr/local/lib/k8s-deploy/scripts/operations/materials/runtime.py images-import; else kubeadm config images pull --kubernetes-version $(q "$ATLAS_KUBERNETES_VERSION") --cri-socket unix:///run/containerd/containerd.sock; fi"
+  run cp1 "if [ -f /var/lib/k8s-deploy/materials.json ] && [ $(q "$K8S_IMAGE_REPOSITORY") = registry.k8s.io ]; then python3 /usr/local/lib/k8s-deploy/scripts/operations/materials/runtime.py images-import; else kubeadm config images pull --kubernetes-version $(q "$ATLAS_KUBERNETES_VERSION") --image-repository $(q "$K8S_IMAGE_REPOSITORY") --cri-socket unix:///run/containerd/containerd.sock; fi"
   stage cp1 init-cluster.sh "DATA_DEVICE=$(q "${DISK[cp1]}")"
 fi
 say "$(atlas_t phase02.progress.wait_api)"

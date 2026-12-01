@@ -79,6 +79,9 @@ server = "https://quay.io"
 
 [host."$QUAY_MIRROR"]
   capabilities = ["pull", "resolve"]
+
+[host."$QUAY_MIRROR".header]
+  User-Agent = "curl/8.5.0"
 EOF
 if [ -n "$LOCAL_REGISTRY_HOST" ]; then
   LOCAL_HOSTDIR="/etc/containerd/certs.d/$LOCAL_REGISTRY_HOST"

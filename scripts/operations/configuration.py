@@ -21,6 +21,7 @@ CLUSTER_FIELDS = {
     "vrrpID",
     "statsAllowedCIDR",
     "localRegistryHost",
+    "imageRepository",
 }
 NODE_FIELDS = {"name", "address", "interface", "dataDevice", "identityFingerprint"}
 
@@ -100,6 +101,29 @@ def registry(value):
     return host.lower() + ":" + str(int(port))
 
 
+def image_repository(value):
+    """Validate a kubeadm image repository (registry authority plus optional path)."""
+    value = text(value)
+    if not value or "://" in value or "@" in value or any(c in value for c in "?#"):
+        invalid()
+    parts = value.split("/")
+    authority = parts.pop(0)
+    match = re.fullmatch(r"([A-Za-z0-9.-]+)(?::([0-9]{1,5}))?", authority)
+    if not match or authority.startswith(".") or authority.endswith(".") or ".." in authority:
+        invalid()
+    host, port = match.groups()
+    if len(host) > 253 or (port is not None and not 1 <= int(port) <= 65535):
+        invalid()
+    if any(not re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?", label)
+           for label in host.split(".")):
+        invalid()
+    if any(not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9._-]*", part) or part in (".", "..")
+           for part in parts):
+        invalid()
+    normalized_authority = host.lower() + (":" + str(int(port)) if port is not None else "")
+    return "/".join([normalized_authority, *parts])
+
+
 def management_cidr(value):
     value = text(value)
     if not value:
@@ -136,6 +160,8 @@ def normalize(data):
         vrrpID=integer(cluster.get("vrrpID", 51), 1, 255),
         localRegistryHost=registry(cluster.get("localRegistryHost", "")),
     )
+    if "imageRepository" in cluster:
+        values["imageRepository"] = image_repository(cluster["imageRepository"])
     if values["apiPort"] == 7000 or values["appVIP"] == values["apiVIP"]:
         invalid()
     try:
@@ -271,6 +297,7 @@ def deployment_rows(config):
         ("LOCAL_REGISTRY_HOST", "localRegistryHost"),
     ]:
         result.append((field, str(cluster[key])))
+    result.append(("K8S_IMAGE_REPOSITORY", cluster.get("imageRepository", "registry.k8s.io")))
     result.extend(
         (
             "NODE",

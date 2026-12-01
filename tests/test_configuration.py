@@ -67,7 +67,9 @@ class ConfigurationRulesTests(TemporaryCase):
             data=config.template();data[field]=value;samples.append(data)
         for field,value in [('appVIP',False),('apiPort',True),('apiPort',7000),('apiVIP','127.0.0.1'),
             ('appVIP','192.0.2.11'),('apiVIP','192.0.2.11'),('podCIDR','10.96.0.0/12'),
-            ('statsAllowedCIDR','0.0.0.0/0'),('localRegistryHost','$(touch /tmp/no):5000')]:
+            ('statsAllowedCIDR','0.0.0.0/0'),('localRegistryHost','$(touch /tmp/no):5000'),
+            ('imageRepository','https://registry.example/path'),('imageRepository','registry.example/path:tag'),
+            ('imageRepository','registry.example/../escape')]:
             data=config.template();data['cluster'][field]=value;samples.append(data)
         for field,value in [('name','lb1;id'),('interface','eth0\nreboot'),('address','10.244.0.1'),
                             ('dataDevice','/dev/../etc'),('dataDevice','/dev/sdb'),('identityFingerprint','abc')]:
@@ -87,6 +89,9 @@ class ConfigurationRulesTests(TemporaryCase):
     def test_bridge_uses_fixed_fields_and_refuses_unpinned_versions(self):
         data=config.template();rows=config.deployment_rows(data)
         self.assertIn(('VIP','192.0.2.10'),rows)
+        self.assertIn(('K8S_IMAGE_REPOSITORY','registry.k8s.io'),rows)
+        custom=copy.deepcopy(data);custom['cluster']['imageRepository']='registry.aliyuncs.com/google_containers'
+        self.assertIn(('K8S_IMAGE_REPOSITORY','registry.aliyuncs.com/google_containers'),config.deployment_rows(custom))
         self.assertEqual(rows[-1],('NODE','cp1','192.0.2.12','enp6s18','-','-'))
         data['versions']['kubernetes']='v1.37.1'
         self.assertEqual(config.normalize(data)['versions']['kubernetes'],'v1.37.1')
