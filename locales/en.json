@@ -1871,6 +1871,8 @@
     "ops.monitoring.log_max_message_bytes": "Maximum notification size in bytes (256–16384)",
     "ops.monitoring.grafana_explore_url": "Optional: protected public HTTPS Grafana root URL; leave blank to include log excerpts only",
     "ops.monitoring.loki_datasource_uid": "Loki datasource UID in Grafana (required when configuring Explore links)",
-    "ops.monitoring.grafana_org_id": "Grafana organization ID (default 1)"
+    "ops.monitoring.grafana_org_id": "Grafana organization ID (default 1)",
+    "ops.protection.request_conflict": "This request or run ID already has conflicting persisted operation data.",
+    "ops.protection.state_store": "The private protection operation history could not be read or updated."
   }
 }

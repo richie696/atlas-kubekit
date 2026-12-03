@@ -1,0 +1,65 @@
+[
+  {
+    "schemaVersion": "restore-outcome/v1beta1",
+    "clusterIdentity": "cluster-lab-0001",
+    "objectKind": "postgresql",
+    "objectId": "inventory-db-01",
+    "namespace": null,
+    "objectName": "inventory",
+    "policyId": "nightly",
+    "restoreRequestId": "drill-2026-11-30-a",
+    "restoreRunId": "restore-run-01",
+    "recoveryPointId": "point-01",
+    "targetId": "isolated-postgres-a",
+    "startedAt": "2026-11-30T02:00:00Z",
+    "endedAt": "2026-11-30T02:01:10Z",
+    "status": "succeeded",
+    "errorCode": null,
+    "checks": [
+      {
+        "checkId": "database-record-match",
+        "status": "passed",
+        "evidenceId": "evidence-row-count-01"
+      },
+      {
+        "checkId": "database-constraints-preserved",
+        "status": "passed",
+        "evidenceId": "evidence-constraints-01"
+      },
+      {
+        "checkId": "database-write",
+        "status": "passed",
+        "evidenceId": "evidence-insert-01"
+      }
+    ]
+  },
+  {
+    "schemaVersion": "restore-outcome/v1beta1",
+    "clusterIdentity": "cluster-lab-0001",
+    "objectKind": "postgresql",
+    "objectId": "inventory-db-01",
+    "namespace": null,
+    "objectName": "inventory",
+    "policyId": "nightly",
+    "restoreRequestId": "drill-2026-12-01-b",
+    "restoreRunId": "restore-run-02",
+    "recoveryPointId": "point-01",
+    "targetId": "isolated-postgres-b",
+    "startedAt": "2026-12-01T02:00:00Z",
+    "endedAt": "2026-12-01T02:00:15Z",
+    "status": "failed",
+    "errorCode": "target-unavailable",
+    "checks": [
+      {
+        "checkId": "database-record-match",
+        "status": "not-run",
+        "evidenceId": null
+      },
+      {
+        "checkId": "database-write",
+        "status": "not-run",
+        "evidenceId": null
+      }
+    ]
+  }
+]

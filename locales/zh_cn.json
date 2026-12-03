@@ -1870,6 +1870,8 @@
     "ops.monitoring.log_max_message_bytes": "通知全文最大字节数（256–16384）",
     "ops.monitoring.grafana_explore_url": "可选：受保护的公网 HTTPS Grafana 根地址；留空时通知只包含日志摘要",
     "ops.monitoring.loki_datasource_uid": "Grafana 中 Loki 数据源 UID（配置 Explore 链接时必填）",
-    "ops.monitoring.grafana_org_id": "Grafana 组织 ID（默认 1）"
+    "ops.monitoring.grafana_org_id": "Grafana 组织 ID（默认 1）",
+    "ops.protection.request_conflict": "该请求或执行 ID 已存在冲突的保护操作记录。",
+    "ops.protection.state_store": "无法读取或更新私有保护操作历史。"
   }
 }
