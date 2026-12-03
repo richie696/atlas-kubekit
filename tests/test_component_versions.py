@@ -28,6 +28,7 @@ q() { printf '%q' "$1"; }
 run() { printf '%s' "$2"; }
 ATLAS_LANG=en LIB=/usr/local/lib/k8s-deploy VIP=192.0.2.9 API_PORT=6443
 POD_CIDR=10.244.0.0/16 SVC_CIDR=10.96.0.0/12 VRRP_ID=51 TEST_MODE=1
+K8S_IMAGE_REPOSITORY=registry.k8s.io
 declare -A NODE_IFACE=([cp1]=eth0) IP=([cp1]=192.0.2.11)
 atlas_deploy_stage cp1 setup-k8s-node.sh DATA_DEVICE=none 192.0.2.11 cp1 cp --k8s-only --yes
 """
