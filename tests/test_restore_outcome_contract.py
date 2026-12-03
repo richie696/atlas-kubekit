@@ -37,6 +37,18 @@ class RestoreOutcomeContractTest(unittest.TestCase):
         self.assertIsNone(missing["latestOutcome"])
         self.assertIsNone(missing["lastSuccessfulOutcome"])
 
+    def test_same_named_pvcs_in_different_namespaces_are_scoped_by_uid(self):
+        first = {**self.success, "objectKind": "persistentvolumeclaim",
+                 "objectId": "11111111-1111-4111-8111-111111111111",
+                 "namespace": "team-a", "objectName": "data"}
+        second = {**first, "objectId": "22222222-2222-4222-8222-222222222222",
+                  "namespace": "team-b", "restoreRunId": "restore-run-other"}
+        summary = summarize_outcomes(
+            [first, second], "cluster-lab-0001", "persistentvolumeclaim", first["objectId"]
+        )
+        self.assertEqual(summary["latestOutcome"]["namespace"], "team-a")
+        self.assertEqual(summary["latestOutcome"]["objectId"], first["objectId"])
+
     def test_running_and_unknown_results_remain_non_success(self):
         for fields in (
             dict(status="running", endedAt=None, errorCode=None, checks=[]),
@@ -60,6 +72,15 @@ class RestoreOutcomeContractTest(unittest.TestCase):
         ):
             with self.subTest(fields=tuple(fields)), self.assertRaises(OperationError):
                 read_outcome({**self.success, **fields})
+
+    def test_summary_rejects_invalid_source_identity_filters(self):
+        for identity in (
+            ("bad_cluster", "postgresql", "inventory-db-01"),
+            ("cluster-lab-0001", "unknown", "inventory-db-01"),
+            ("cluster-lab-0001", "persistentvolumeclaim", "bad"),
+        ):
+            with self.subTest(identity=identity), self.assertRaises(OperationError):
+                summarize_outcomes([self.success], *identity)
 
 
 if __name__ == "__main__":

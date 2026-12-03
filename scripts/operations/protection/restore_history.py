@@ -9,7 +9,7 @@ from contextlib import closing
 
 from ..models import OperationError
 from ..reporting import private_directory
-from .restore_outcome import RestoreOutcome, read_outcome
+from .restore_outcome import RestoreOutcome, read_outcome, validate_source_key
 
 
 class SQLiteRestoreOutcomeStore:
@@ -69,6 +69,16 @@ class SQLiteRestoreOutcomeStore:
             "targetId", "startedAt",
         )
 
+    @staticmethod
+    def _read_indexed_row(row):
+        outcome = read_outcome(json.loads(row[3]))
+        if (
+            (outcome["clusterIdentity"], outcome["objectKind"], outcome["objectId"])
+            != tuple(row[:3])
+        ):
+            raise OperationError("ops.protection.state_store")
+        return outcome
+
     def write(self, raw_outcome: RestoreOutcome) -> bool:
         outcome = read_outcome(raw_outcome)
         key = self._key(outcome)
@@ -105,13 +115,27 @@ class SQLiteRestoreOutcomeStore:
             raise OperationError("ops.protection.state_store") from None
 
     def list_for_object(self, cluster_identity, object_kind, object_id):
+        validate_source_key(cluster_identity, object_kind, object_id)
         try:
             with closing(self._connect()) as connection, connection:
                 rows = connection.execute(
-                    "SELECT record_json FROM restore_outcomes WHERE cluster_identity=? "
+                    "SELECT cluster_identity, object_kind, object_id, record_json "
+                    "FROM restore_outcomes WHERE cluster_identity=? "
                     "AND object_kind=? AND object_id=? ORDER BY rowid",
                     (cluster_identity, object_kind, object_id),
                 ).fetchall()
-            return [read_outcome(json.loads(row[0])) for row in rows]
+            return [self._read_indexed_row(row) for row in rows]
+        except (sqlite3.Error, ValueError, TypeError):
+            raise OperationError("ops.protection.state_store") from None
+
+    def list_all(self):
+        """Return validated restore outcomes for reporting and monitoring consumers."""
+        try:
+            with closing(self._connect()) as connection, connection:
+                rows = connection.execute(
+                    "SELECT cluster_identity, object_kind, object_id, record_json "
+                    "FROM restore_outcomes ORDER BY rowid"
+                ).fetchall()
+            return tuple(self._read_indexed_row(row) for row in rows)
         except (sqlite3.Error, ValueError, TypeError):
             raise OperationError("ops.protection.state_store") from None

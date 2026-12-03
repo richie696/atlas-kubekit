@@ -5,7 +5,7 @@ from datetime import datetime
 from typing import Literal, Optional, Protocol, TypedDict, cast
 
 from .identity import public_id, utc_timestamp, validate_source
-from .schema import invalid
+from .schema import identifier, invalid
 
 
 class RestoreCheck(TypedDict):
@@ -44,6 +44,9 @@ class RestoreOutcomeStore(Protocol):
 
     def list_for_object(self, cluster_identity: str, object_kind: str, object_id: str) -> list["RestoreOutcome"]:
         """Return validated outcomes for one source object identity."""
+
+    def list_all(self) -> tuple["RestoreOutcome", ...]:
+        """Return validated outcomes for read-only reporting consumers."""
 
 
 _CHECK_IDS = frozenset(
@@ -127,16 +130,24 @@ def read_outcome(value: object) -> RestoreOutcome:
     return cast(RestoreOutcome, deepcopy(value))
 
 
+def validate_source_key(cluster_identity: str, object_kind: str, object_id: str) -> None:
+    """Validate the canonical source-object lookup key used by readers and summaries."""
+    identifier(cluster_identity, uid=True)
+    if object_kind not in ("control-plane", "persistentvolumeclaim", "postgresql"):
+        invalid()
+    if object_kind == "persistentvolumeclaim":
+        identifier(object_id, uid=True)
+    else:
+        public_id(object_id)
+
+
 def summarize_outcomes(
     records: object, cluster_identity: str, object_kind: str, object_id: str
 ) -> dict:
     """Return newest attempt and newest successful evidence for one source object."""
     if not isinstance(records, list):
         invalid()
-    public_id(cluster_identity)
-    if object_kind not in ("control-plane", "persistentvolumeclaim", "postgresql"):
-        invalid()
-    public_id(object_id)
+    validate_source_key(cluster_identity, object_kind, object_id)
 
     validated = [read_outcome(record) for record in records]
     matching = [
