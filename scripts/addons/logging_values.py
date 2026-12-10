@@ -182,7 +182,7 @@ def render(retention_days=7, storage_class=None, storage_size="30Gi", namespaces
             "valueFrom": {"secretKeyRef": {"name": remote_token_secret, "key": remote_token_key}},
         }]
         if remote_ca_secret:
-            alloy["volumes"] = {"extra": [{
+            alloy["controller"]["volumes"] = {"extra": [{
                 "name": "atlas-loki-ca", "secret": {
                     "secretName": remote_ca_secret,
                     "items": [{"key": remote_ca_key, "path": "ca.crt"}],

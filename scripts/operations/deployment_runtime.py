@@ -32,6 +32,7 @@ FIELDS = {
     "SVC_CIDR",
     "LB_STATS_ALLOWED_CIDR",
     "LOCAL_REGISTRY_HOST",
+    "K8S_IMAGE_REPOSITORY",
 }
 
 
@@ -72,6 +73,7 @@ def read_rows(stream):
         serviceCIDR=values["SVC_CIDR"],
         statsAllowedCIDR=values["LB_STATS_ALLOWED_CIDR"],
         localRegistryHost=values["LOCAL_REGISTRY_HOST"],
+        imageRepository=values["K8S_IMAGE_REPOSITORY"],
     )
     return normalize(
         dict(
@@ -86,6 +88,7 @@ def read_rows(stream):
 
 def without_pins(configuration):
     value = copy.deepcopy(normalize(configuration))
+    value["cluster"].setdefault("imageRepository", "registry.k8s.io")
     for node in value["nodes"]:
         node["identityFingerprint"] = ""
         # LB nodes never receive a Kubernetes data disk. Older native plans

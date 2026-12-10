@@ -27,6 +27,7 @@ PATH="$2:$PATH" CAPTURE="$3" ATLAS_APT_COMMAND_TIMEOUT=90 atlas_apt install -y c
             self.assertEqual(result.returncode,0,result.stderr)
             arguments=capture.read_text().splitlines()
             self.assertEqual(arguments[:5],['frontend=noninteractive','arg=--foreground','arg=--kill-after=10','arg=90','arg=apt-get'])
+            self.assertIn('arg=Acquire::ForceIPv4=true',arguments)
             self.assertIn('arg=cri-tools',arguments)
 
     def test_active_lock_times_out_and_released_lock_succeeds(self):

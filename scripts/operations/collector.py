@@ -148,6 +148,7 @@ def deployment_values(text):
         "SVC_CIDR",
         "LB_STATS_ALLOWED_CIDR",
         "LOCAL_REGISTRY_HOST",
+        "K8S_IMAGE_REPOSITORY",
         "SSH_USER",
     }
     values = {}

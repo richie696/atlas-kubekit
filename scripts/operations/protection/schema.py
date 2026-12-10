@@ -41,7 +41,11 @@ def normalize(value):
         invalid()
     identifier(value["clusterIdentity"], True)
     try:
-        created = datetime.fromisoformat(value["createdAt"])
+        timestamp = value["createdAt"]
+        if isinstance(timestamp, str) and timestamp.endswith("Z"):
+            # Python 3.9 needs an explicit UTC offset. Preserve the record fingerprint.
+            timestamp = timestamp[:-1] + "+00:00"
+        created = datetime.fromisoformat(timestamp)
         if created.tzinfo is None:
             invalid()
     except (TypeError, ValueError):

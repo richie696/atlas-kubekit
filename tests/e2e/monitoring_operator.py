@@ -28,6 +28,7 @@ from scripts.operations import configuration, cli as operations_cli
 from scripts.operations.capabilities.registry import CAPABILITIES
 from scripts.operations.monitoring import coverage_report, prometheus, relay_publication, inventory, notification_secrets
 from scripts.addons.sources import yaml_module
+from scripts.addons import monitoring_topology
 from scripts.addons.monitoring_values import safe_monitoring_values
 from scripts.operations.capabilities import monitoring_scrapes, monitoring_control_plane, monitoring_dns, monitoring_certificates, monitoring_workloads, monitoring_workload_health, monitoring_storage, monitoring_statefulsets, monitoring_daemonsets, monitoring_longhorn_collection, monitoring_longhorn_disk, monitoring_lb, monitoring_email, monitoring_relay_metrics
 from scripts.operations.changes import execution, plans
@@ -127,6 +128,8 @@ def main():
     parser.add_argument("--controllers", action="store_true", help="Also test real StatefulSet and DaemonSet transitions")
     parser.add_argument("--storage", action="store_true", help="Also test real kubelet metrics of a disposable hostPath PVC")
     parser.add_argument("--longhorn-collection", action="store_true", help="Verify ServiceMonitor selection and scraping with a controlled Longhorn-like target")
+    parser.add_argument("--protection-metrics", action="store_true",
+                        help="Publish the M1 bearer Secret/ScrapeConfig through the real 06 CLI and verify an authenticated scrape")
     parser.add_argument("--email", action="store_true", help="Verify Operator selection of a managed email route")
     parser.add_argument("--robot", action="store_true", help="Verify Operator selection of an authenticated robot route")
     parser.add_argument("--lb", action="store_true", help="Verify managed HAProxy endpoint scraping and HAProxy health rules")
@@ -195,7 +198,7 @@ def main():
             # The shared CoreDNS replica baseline is checked in every
             # operator scenario, so kube-state-metrics is a base fixture.
             images.append("registry.k8s.io/kube-state-metrics/kube-state-metrics:v2.17.0")
-            if (args.workload or args.storage or args.longhorn_collection or args.lb or args.robot
+            if (args.workload or args.storage or args.longhorn_collection or args.protection_metrics or args.lb or args.robot
                     or args.keda or args.dns_failure):
                 images.append("python:3.13-slim")
             if args.keda:
@@ -261,13 +264,16 @@ def main():
                          "--set", "alertmanager.alertmanagerSpec.image.tag=v0.28.1",
                          "--set-string", "alertmanager.alertmanagerSpec.alertmanagerConfigMatcherStrategy.type=OnNamespaceExceptForAlertmanagerNamespace",
                          "--set-string", "alertmanager.alertmanagerSpec.alertmanagerConfigSelector.matchLabels.atlas-kubekit\\.io/managed-by=monitoring"]
-            if args.self_monitoring:
+            if args.self_monitoring or args.protection_metrics:
                 helm += ["--set", "prometheus-node-exporter.image.registry=prom",
                          "--set", "prometheus-node-exporter.image.repository=node-exporter",
                          "--set", "prometheus-node-exporter.image.tag=v1.9.1",
                          "--set", "prometheus-node-exporter.image.distroless=false"]
                 monitoring_values = root / "monitoring-safe-defaults.yaml"
-                monitoring_values.write_text(safe_monitoring_values("zh_CN"), encoding="utf-8")
+                values = (monitoring_topology.center_values("zh_CN") if args.protection_metrics
+                          else safe_monitoring_values("zh_CN"))
+                monitoring_values.write_text(yaml_module().safe_dump(values, allow_unicode=True, sort_keys=False),
+                                             encoding="utf-8")
                 helm += ["--values", str(monitoring_values)]
             helm += ["--set", "kube-state-metrics.image.registry=registry.k8s.io",
                      "--set", "kube-state-metrics.image.repository=kube-state-metrics/kube-state-metrics",
@@ -942,6 +948,101 @@ backend test-app-nodes
                 port = sock.getsockname()[1]
             forward = subprocess.Popen(kubectl + ["port-forward", "pod/" + pods[0]["metadata"]["name"],
                                                    str(port) + ":9090"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            if args.protection_metrics:
+                token = uuid.uuid4().hex + uuid.uuid4().hex
+                token_path = root / "protection-metrics-token"
+                token_path.write_text(token, encoding="ascii")
+                token_path.chmod(0o600)
+                command(kubectl + ["create", "secret", "generic", "atlas-e2e-exporter-auth",
+                                  "--from-file=token=" + str(token_path)])
+                exporter = (
+                    "import os\n"
+                    "from http.server import BaseHTTPRequestHandler,HTTPServer\n"
+                    "class H(BaseHTTPRequestHandler):\n"
+                    " def do_GET(self):\n"
+                    "  if self.path != '/metrics' or self.headers.get('Authorization') != 'Bearer '+os.environ['ATLAS_E2E_TOKEN']:\n"
+                    "   self.send_response(401); self.end_headers(); return\n"
+                    "  b=b'atlas_kubekit_protection_metrics_e2e 1\\n'\n"
+                    "  self.send_response(200); self.send_header('Content-Type','text/plain; version=0.0.4'); self.end_headers(); self.wfile.write(b)\n"
+                    " def log_message(self,*args): pass\n"
+                    "HTTPServer(('0.0.0.0',9811),H).serve_forever()\n"
+                )
+                command(kubectl + ["create", "-f", "-"], data={
+                    "apiVersion": "v1",
+                    "kind": "Pod",
+                    "metadata": {
+                        "name": "atlas-protection-metrics-e2e",
+                        "namespace": "monitoring",
+                        "labels": {"app": "atlas-protection-metrics-e2e"},
+                    },
+                    "spec": {
+                        "containers": [{
+                            "name": "exporter",
+                            "image": "python:3.13-slim",
+                            "imagePullPolicy": "Never",
+                            "command": ["python", "-u", "-c", exporter],
+                            "env": [{"name": "ATLAS_E2E_TOKEN", "valueFrom": {
+                                "secretKeyRef": {"name": "atlas-e2e-exporter-auth", "key": "token"},
+                            }}],
+                            "ports": [{"name": "metrics", "containerPort": 9811}],
+                        }],
+                    },
+                })
+                command(kubectl + ["wait", "--for=condition=Ready", "pod/atlas-protection-metrics-e2e",
+                                  "--timeout=90s"], timeout=100)
+                exporter_pod = json.loads(command(kubectl + ["get", "pod", "atlas-protection-metrics-e2e",
+                                                               "-o", "json"]))
+                target_ip = exporter_pod.get("status", {}).get("podIP")
+                if not target_ip:
+                    raise RuntimeError("M1 test exporter did not receive a private pod address")
+                before = set((cli_output / "plans").glob("*.json"))
+                plan_status, plan_output = run_monitoring_cli(
+                    "--change-plan", "--operation", "monitoring-protection-metrics",
+                    "--monitoring-protection-target", target_ip,
+                    "--monitoring-protection-token-file", str(token_path))
+                created = [path for path in (cli_output / "plans").glob("*.json") if path not in before]
+                if plan_status != 0 or len(created) != 1:
+                    raise RuntimeError("06 CLI could not create the M1 protection-metrics plan: " + plan_output[-2000:])
+                metrics_plan_file = created[0]
+                metrics_plan = json.loads(metrics_plan_file.read_text(encoding="utf-8"))
+                if metrics_plan.get("capability") != "monitoring-protection-metrics":
+                    raise RuntimeError("06 CLI created an unexpected M1 capability plan")
+                if token in metrics_plan_file.read_text(encoding="utf-8") or token in plan_output:
+                    raise RuntimeError("M1 bearer token leaked into the plan or preview")
+                apply_status, apply_output = run_monitoring_cli(
+                    "--change-apply", "--plan-file", str(metrics_plan_file), "--confirm", metrics_plan["id"])
+                if (apply_status != 2 or "[PASS]" not in apply_output or "[UNVERIFIED]" not in apply_output
+                        or token in apply_output):
+                    raise RuntimeError("06 CLI failed to publish M1 resources safely: " + apply_output[-2000:])
+                secret_identity = client.managed_secret_identity(
+                    "monitoring", "atlas-kubekit-protection-metrics-auth", "token")
+                scrape_config = client.get("scrapeconfigs.monitoring.coreos.com",
+                                           "atlas-kubekit-protection-metrics", "monitoring")
+                if (not secret_identity or secret_identity.get("owner") != "monitoring"
+                        or secret_identity.get("component") != "backup-protection-metrics-auth"
+                        or not secret_identity.get("present")
+                        or scrape_config.get("metadata", {}).get("labels", {}).get("atlas-kubekit.io/component")
+                        != "backup-protection-metrics-scrape"):
+                    raise RuntimeError("M1 Secret or ScrapeConfig ownership metadata was not published")
+                target_deadline = time.monotonic() + 150
+                while True:
+                    try:
+                        with urlopen("http://127.0.0.1:" + str(port) + "/api/v1/targets", timeout=3) as response:
+                            targets = json.load(response)["data"]["activeTargets"]
+                        target = next((item for item in targets if item.get("labels", {}).get("job")
+                                       == "atlas-kubekit-protection-metrics"), None)
+                        if target and target.get("health") == "up":
+                            with urlopen("http://127.0.0.1:" + str(port) + "/api/v1/query?" +
+                                         urlencode({"query": "atlas_kubekit_protection_metrics_e2e"}), timeout=3) as response:
+                                samples = json.load(response)["data"]["result"]
+                            if any(float(sample["value"][1]) == 1 for sample in samples):
+                                break
+                    except (OSError, ValueError, KeyError, IndexError, TypeError):
+                        pass
+                    if forward.poll() is not None or time.monotonic() >= target_deadline:
+                        raise RuntimeError("Prometheus did not authenticate and scrape the M1 bearer exporter")
+                    time.sleep(2)
+                print("Real 06 CLI published the M1 bearer Secret/ScrapeConfig; Prometheus authenticated and scraped the protected exporter without token leakage.")
             deadline = time.monotonic() + 90
             replica_rule_observed = []
             while True:

@@ -46,6 +46,30 @@ class _LimitedReader:
         return result
 
 
+def _validate_extended_header_sizes(source, limit=1024 * 1024):
+    """Reject oversized tar metadata headers before tarfile reads their bodies."""
+    metadata_types = {
+        getattr(tarfile, name)
+        for name in ("XHDTYPE", "XGLTYPE", "SOLARIS_XHDTYPE", "GNUTYPE_LONGNAME", "GNUTYPE_LONGLINK")
+        if hasattr(tarfile, name)
+    }
+    source.seek(0)
+    while True:
+        block = source.read(tarfile.BLOCKSIZE)
+        if not block or len(block) != tarfile.BLOCKSIZE or block == b"\0" * tarfile.BLOCKSIZE:
+            break
+        try:
+            member = tarfile.TarInfo.frombuf(block, "utf-8", "surrogateescape")
+        except tarfile.HeaderError:
+            break  # Let tarfile produce the canonical invalid-archive error.
+        if member.type in metadata_types and member.size > limit:
+            raise ArchiveLimitError("Archive metadata header limit exceeded")
+        if member.size < 0:
+            break
+        source.seek(((member.size + tarfile.BLOCKSIZE - 1) // tarfile.BLOCKSIZE) * tarfile.BLOCKSIZE, 1)
+    source.seek(0)
+
+
 @contextmanager
 def gzip_tar(source, limit):
     with gzip.GzipFile(fileobj=source) as expanded:
@@ -62,6 +86,7 @@ def indexed_tar(path, limit, max_members=20000):
     """Native OCI exports use raw tar; bound IO without tarfile implementation hooks."""
     try:
         with open(path,'rb') as source:
+            _validate_extended_header_sizes(source)
             reader=_MetadataReader(source)
             with tarfile.open(fileobj=reader,mode='r:') as archive:
                 total=0

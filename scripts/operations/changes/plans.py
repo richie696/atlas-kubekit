@@ -32,7 +32,7 @@ CAPABILITIES = frozenset(
         "cluster-deploy",
         "monitoring-systemd-remove",
     )
-) | MONITORING_RULE_CAPABILITIES | frozenset(("monitoring-longhorn-collection", "monitoring-lb-collection", "monitoring-lb", "monitoring-systemd-collection", "monitoring-email", "monitoring-email-diagnostics", "monitoring-robot", "monitoring-relay-metrics", "monitoring-cilium-collection", "monitoring-network-probes", "monitoring-silence", "monitoring-inhibition", "monitoring-resource-remove"))
+) | MONITORING_RULE_CAPABILITIES | frozenset(("monitoring-longhorn-collection", "monitoring-lb-collection", "monitoring-lb", "monitoring-systemd-collection", "monitoring-email", "monitoring-email-diagnostics", "monitoring-robot", "monitoring-relay-metrics", "monitoring-cilium-collection", "monitoring-network-probes", "monitoring-silence", "monitoring-inhibition", "monitoring-resource-remove", "monitoring-protection-metrics"))
 FIELDS = {
     "schemaVersion",
     "id",

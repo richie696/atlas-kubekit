@@ -189,6 +189,7 @@ data:
                 for name in ("licenses/Helm.txt", "licenses/Cilium.txt"):
                     self.assertIn(b"Apache License", archive.extractfile(name).read())
                 self.assertIn("licenses/NOTICE.md", archive.getnames())
+                self.assertIn("scripts/deploy/time-sync.sh", archive.getnames())
                 self.assertTrue(
                     all(
                         not name.startswith(("tests/", ".git/")) and "__pycache__" not in name

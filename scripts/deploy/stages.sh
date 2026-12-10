@@ -11,6 +11,7 @@ atlas_deploy_stage() {
   command="env ATLAS_LANG=$(q "$ATLAS_LANG") ATLAS_LOCALES_DIR=$(q "$LIB/locales")"
   command+=" VIP=$(q "$VIP") API_PORT=$(q "$API_PORT") IFACE=$(q "${NODE_IFACE[$node]}")"
   command+=" CP1=$(q "${IP[cp1]}") POD_CIDR=$(q "$POD_CIDR") SVC_CIDR=$(q "$SVC_CIDR") VRRP_ID=$(q "$VRRP_ID")"
+  command+=" IMAGE_REPOSITORY=$(q "$K8S_IMAGE_REPOSITORY")"
   command+=" K8S_VERSION=$(q "$kubernetes") K8S_DEB_VERSION=$(q "${ATLAS_KUBERNETES_VERSION#v}-1.1")"
   command+=" CILIUM_VERSION=$(q "$ATLAS_CILIUM_VERSION") HELM_VERSION=$(q "$ATLAS_HELM_VERSION")"
   command+=" CRI_TOOLS_DEB_VERSION=$(q "${ATLAS_CRI_TOOLS_VERSION#v}-1.1") K8S_TEST_MODE=$(q "$TEST_MODE")"

@@ -32,13 +32,13 @@ atlas_deploy_copy_operations_runtime() {
   local node="$1"
   [ "$node" != "$SELF" ] || return 0
   tar --exclude='__pycache__' -C "$LIB" -cf - scripts/operations scripts/lib VERSION \
-    | remote "$node" "sudo -n tar -xf - -C $(q "$LIB")" \
+    | remote_input "$node" "sudo -n tar -xf - -C $(q "$LIB")" \
     || die "$(atlas_t phase02.config.missing_tool)"
 }
 
 atlas_deploy_public_rows() {
   local key n
-  for key in CLUSTER_NAME SSH_USER PROFILE CLUSTER_PURPOSE VIP APP_INGRESS_VIP API_PORT VRRP_ID POD_CIDR SVC_CIDR LB_STATS_ALLOWED_CIDR LOCAL_REGISTRY_HOST; do
+  for key in CLUSTER_NAME SSH_USER PROFILE CLUSTER_PURPOSE VIP APP_INGRESS_VIP API_PORT VRRP_ID POD_CIDR SVC_CIDR LB_STATS_ALLOWED_CIDR LOCAL_REGISTRY_HOST K8S_IMAGE_REPOSITORY; do
     printf '%s\t%s\n' "$key" "${!key}"
   done
   for n in "${NODES[@]}"; do

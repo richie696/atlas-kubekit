@@ -17,16 +17,17 @@ from scripts.addons.monitoring_topology import (
     center_values,
     verify_rendered_mode,
 )
+from scripts.addons.logging_values import render as logging_values
 from scripts.addons.sources import manifest_loader, yaml_module
 
 
-def render(chart, release, mode, values):
+def render(chart, release, mode, values, namespace="monitoring"):
     yaml = yaml_module()
     with tempfile.TemporaryDirectory(prefix="atlas-monitoring-topology-") as temp:
         values_path = Path(temp) / f"{mode}.yaml"
         values_path.write_text(yaml.safe_dump(values, sort_keys=False), encoding="utf-8")
         result = subprocess.run(
-            ["helm", "template", release, str(chart), "--namespace", "monitoring",
+            ["helm", "template", release, str(chart), "--namespace", namespace,
              "--include-crds", "-f", str(values_path)],
             check=True, capture_output=True, text=True,
         )
@@ -39,6 +40,23 @@ def resources(manifest):
             if isinstance(item, dict)]
 
 
+def assert_rendered_alloy_ca(chart):
+    _, values = logging_values(remote_loki_url="https://ingest.example.invalid/loki/api/v1/push",
+                              remote_token_secret="atlas-loki-token", remote_ca_secret="atlas-loki-ca",
+                              cluster_id="render-probe")
+    objects = resources(render(chart, "alloy", "agent", yaml_module().safe_load(values), "logging"))
+    workload, = (item for item in objects if item.get("kind") == "Deployment")
+    pod = workload["spec"]["template"]["spec"]
+    volume, = (item for item in pod["volumes"] if item["name"] == "atlas-loki-ca")
+    container, = (item for item in pod["containers"] if item["name"] == "alloy")
+    mount, = (item for item in container["volumeMounts"] if item["name"] == "atlas-loki-ca")
+    if volume["secret"] != {"secretName": "atlas-loki-ca", "items": [{"key": "ca.crt", "path": "ca.crt"}]}:
+        raise AssertionError("rendered Alloy Pod lost its Loki CA Secret reference")
+    if mount["mountPath"] != "/etc/atlas-loki-ca" or mount.get("readOnly") is not True:
+        raise AssertionError("rendered Alloy container lost its read-only CA mount")
+    print("Agent Alloy rendered and verified with the private CA mounted")
+
+
 def assert_rendered_chart(chart):
     center_manifest = render(chart, "atlas-center", "center", center_values("en"))
     center_summary = verify_rendered_mode("center", center_manifest)
@@ -47,6 +65,15 @@ def assert_rendered_chart(chart):
     if (len(center_prometheus) != 1
             or center_prometheus[0].get("spec", {}).get("enableRemoteWriteReceiver") is not True):
         raise AssertionError("rendered center does not expose the Prometheus Remote Write receiver")
+    if center_prometheus[0].get("spec", {}).get("scrapeConfigSelector") != {
+            "matchLabels": {"atlas-kubekit.io/managed-by": "monitoring"}}:
+        raise AssertionError("rendered center does not select Atlas-managed scrape configs")
+    rendered_alerts = {rule.get("alert") for resource in center_resources
+                       if resource.get("kind") == "PrometheusRule"
+                       for group in resource.get("spec", {}).get("groups", [])
+                       for rule in group.get("rules", []) if isinstance(rule, dict)}
+    if "AtlasBackupNeverSucceeded" not in rendered_alerts:
+        raise AssertionError("rendered center does not include backup protection alerts")
 
     token_secret = "atlas-center-write-token"
     ca_secret = "atlas-center-ca"
@@ -101,10 +128,15 @@ def assert_rendered_chart(chart):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--chart", required=True, type=Path)
+    parser.add_argument("--alloy-chart", type=Path)
     args = parser.parse_args()
     if not args.chart.is_file():
         parser.error(f"Chart archive does not exist: {args.chart}")
     assert_rendered_chart(args.chart.resolve())
+    if args.alloy_chart:
+        if not args.alloy_chart.is_file():
+            parser.error(f"Alloy chart archive does not exist: {args.alloy_chart}")
+        assert_rendered_alloy_ca(args.alloy_chart.resolve())
 
 
 if __name__ == "__main__":

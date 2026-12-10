@@ -19,7 +19,10 @@ class ArchiveTests(unittest.TestCase):
             item = tarfile.TarInfo("PaxHeader")
             item.type = tarfile.XHDTYPE
             item.size = 1024 * 1024 + 1
-            file.write_bytes(item.tobuf())
+            # Keep the declared payload present so both GNU/Linux and macOS
+            # tarfile implementations reach the metadata-read guard instead of
+            # classifying this fixture as a truncated archive first.
+            file.write_bytes(item.tobuf() + b"x" * item.size)
             with self.assertRaises(ArchiveLimitError):
                 with indexed_tar(file, 2 * 1024**3) as archive:
                     archive.getmembers()

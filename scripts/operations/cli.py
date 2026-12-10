@@ -21,9 +21,22 @@ from scripts.operations.navigation import menu
 from scripts.operations.commands import inspection, diagnostics as diagnostic_commands
 from scripts.operations.commands import materials as material_commands
 from scripts.operations.commands import protection as protection_commands
+from scripts.operations.commands import protection_policy as protection_policy_commands
+from scripts.operations.commands import protection_schedule as protection_schedule_commands
+from scripts.operations.commands import protection_retention as protection_retention_commands
+from scripts.operations.commands import protection_profile as protection_profile_commands
+from scripts.operations.commands import control_plane_restore_preflight as control_plane_restore_preflight_commands
+from scripts.operations.commands import control_plane_source_preflight as control_plane_source_preflight_commands
+from scripts.operations.commands import postgresql_restore as postgresql_restore_commands
+from scripts.operations.commands import longhorn_restore as longhorn_restore_commands
+from scripts.operations.commands import protection_backup_run as protection_backup_run_commands
+from scripts.operations.commands import protection_scheduler_service as protection_scheduler_service_commands
+from scripts.operations.commands import protection_metrics_service as protection_metrics_service_commands
+from scripts.operations.commands import recovery_catalog as recovery_catalog_commands
 from scripts.operations.commands import monitoring as monitoring_commands
 from scripts.operations.commands import observer_status
 from scripts.operations.commands import observer_install
+from scripts.operations.commands import control_plane_restore as control_plane_restore_commands
 
 
 def perform(args, tr, context):
@@ -37,6 +50,32 @@ def perform(args, tr, context):
         return monitoring_commands.coverage(args, tr, context)
     if args.action == "protection-status":
         return protection_commands.perform(args, tr, context)
+    if args.action == "protection-profile-save":
+        return protection_profile_commands.perform(args, tr)
+    if args.action == "control-plane-restore-preflight":
+        return control_plane_restore_preflight_commands.perform(args, tr)
+    if args.action == "control-plane-restore":
+        return control_plane_restore_commands.perform(args, tr)
+    if args.action == "control-plane-source-isolation-preflight":
+        return control_plane_source_preflight_commands.perform(args, tr)
+    if args.action == "protection-postgresql-restore":
+        return postgresql_restore_commands.perform(args, tr)
+    if args.action == "protection-longhorn-restore":
+        return longhorn_restore_commands.perform(args, tr)
+    if args.action == "protection-backup-run":
+        return protection_backup_run_commands.perform(args, tr)
+    if args.action.startswith("protection-policy-"):
+        return protection_policy_commands.perform(args, tr)
+    if args.action == "protection-schedule-sync":
+        return protection_schedule_commands.perform(args, tr)
+    if args.action.startswith("protection-scheduler-service-"):
+        return protection_scheduler_service_commands.perform(args, tr)
+    if args.action.startswith("protection-metrics-service-"):
+        return protection_metrics_service_commands.perform(args, tr)
+    if args.action.startswith("protection-retention-"):
+        return protection_retention_commands.perform(args, tr)
+    if args.action in ("recovery-points-list", "recovery-point-fetch"):
+        return recovery_catalog_commands.perform(args, tr)
     if args.action.startswith("materials-"):
         return material_commands.perform(args, tr, context)
     if args.action.startswith("config-"):

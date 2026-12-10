@@ -2,6 +2,7 @@
 """Render the explicit independent-center and Prometheus Agent configurations."""
 import re
 import argparse
+import json
 from pathlib import Path
 import sys
 from urllib.parse import urlsplit
@@ -10,9 +11,12 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from scripts.addons.monitoring_values import safe_monitoring_values
 from scripts.addons.sources import manifest_loader, yaml_module
+from scripts.lib.i18n import translate
+from scripts.operations.monitoring.backup_protection_rules import backup_protection_rules
 
 _NAME = re.compile(r"^[a-z0-9](?:[-a-z0-9]{0,61}[a-z0-9])?$")
 _SECRET_KEY = re.compile(r"^[A-Za-z0-9._-]{1,253}$")
+_AGENT_OWNER = {"atlas-kubekit.io/managed-by": "monitoring"}
 
 
 def _https_endpoint(value, *, allow_path=False):
@@ -34,10 +38,26 @@ def _secret_ref(name, key):
 
 
 def center_values(locale="en"):
-    """Return full-stack values with Prometheus Remote Write receiver enabled."""
+    """Return center values with Remote Write and scoped M1 ScrapeConfig selection."""
     values = yaml_module().safe_load(safe_monitoring_values(locale))
-    values.setdefault("prometheus", {}).setdefault("prometheusSpec", {})[
-        "enableRemoteWriteReceiver"] = True
+    spec = values.setdefault("prometheus", {}).setdefault("prometheusSpec", {})
+    spec["enableRemoteWriteReceiver"] = True
+    # Select only Atlas-owned scrape configs and keep discovery in the
+    # Prometheus namespace. An empty selector would include unrelated namespaces.
+    spec["scrapeConfigSelector"] = {
+        "matchLabels": {"atlas-kubekit.io/managed-by": "monitoring"}}
+    spec["scrapeConfigNamespaceSelector"] = None
+    summaries = {
+        name: translate(locale, "phase03.monitoring.backup_protection_" + name)
+        for name in ("never_succeeded", "overdue", "attempt_failed", "credential_rejected",
+                     "target_unreachable", "telemetry_missing")
+    }
+    rules = backup_protection_rules(
+        "monitoring", "kube-prometheus-stack", "atlas-kubekit-protection-metrics",
+        60, 120, "warning", summaries,
+        translate(locale, "phase03.monitoring.backup_protection_description"))
+    values.setdefault("additionalPrometheusRulesMap", {})["atlas-backup-protection"] = {
+        "groups": rules["spec"]["groups"]}
     return values
 
 
@@ -61,6 +81,16 @@ def verify_rendered_mode(mode, manifest):
         if (len(prometheus) != 1 or by_kind.get("PrometheusAgent")
                 or not prometheus[0].get("spec", {}).get("enableRemoteWriteReceiver")):
             raise ValueError("selected chart did not render a center Prometheus with Remote Write Receiver")
+        spec = prometheus[0].get("spec", {})
+        if (spec.get("scrapeConfigSelector") != {
+                "matchLabels": {"atlas-kubekit.io/managed-by": "monitoring"}}
+                or spec.get("scrapeConfigNamespaceSelector") is not None):
+            raise ValueError("selected chart did not render the scoped backup metrics ScrapeConfig selector")
+        alerts = {rule.get("alert") for item in by_kind.get("PrometheusRule", [])
+                  for group in item.get("spec", {}).get("groups", [])
+                  for rule in group.get("rules", []) if isinstance(rule, dict)}
+        if "AtlasBackupNeverSucceeded" not in alerts:
+            raise ValueError("selected chart did not render the backup protection alert rules")
         return {"mode": mode, "prometheus": len(prometheus)}
     agents = by_kind.get("PrometheusAgent", [])
     if (len(agents) != 1 or by_kind.get("Prometheus") or by_kind.get("Alertmanager")
@@ -114,6 +144,7 @@ def agent_values(cluster_id, remote_write_url, token_secret, ca_secret=None,
     values.pop("additionalPrometheusRulesMap", None)
     values["prometheus"] = {
         "agentMode": True,
+        "additionalLabels": dict(_AGENT_OWNER),
         "prometheusSpec": {
             "externalLabels": {"cluster": cluster_id},
             "remoteWrite": [{
@@ -135,6 +166,18 @@ def agent_values(cluster_id, remote_write_url, token_secret, ca_secret=None,
     return values
 
 
+def matches_agent_release(cluster_id, values):
+    """Identify a previous guided install before its completion marker exists."""
+    if not isinstance(cluster_id, str) or not _NAME.fullmatch(cluster_id):
+        return False
+    try:
+        prometheus = values["prometheus"]
+        return (prometheus["agentMode"] is True and prometheus["additionalLabels"] == _AGENT_OWNER
+                and prometheus["prometheusSpec"]["externalLabels"]["cluster"] == cluster_id)
+    except (KeyError, TypeError):
+        return False
+
+
 def alloy_remote_write_config(loki_push_url, token_secret_env="ATLAS_LOKI_TOKEN"):
     """Return Alloy HCL for authenticated HTTPS Loki push with normal TLS checks."""
     endpoint = _https_endpoint(loki_push_url, allow_path=True)
@@ -154,6 +197,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mode", choices=("center", "agent"), required=True)
     parser.add_argument("--verify-rendered-manifest")
+    parser.add_argument("--verify-agent-resume", action="store_true")
     parser.add_argument("--lang", default="en")
     parser.add_argument("--cluster-id")
     parser.add_argument("--remote-write-url")
@@ -162,6 +206,12 @@ def main():
     parser.add_argument("--token-key", default="token")
     parser.add_argument("--ca-key", default="ca.crt")
     args = parser.parse_args()
+    if args.verify_agent_resume:
+        try:
+            values = json.load(sys.stdin)
+        except ValueError:
+            return 2
+        return 0 if args.mode == "agent" and matches_agent_release(args.cluster_id, values) else 2
     if args.verify_rendered_manifest:
         try:
             manifest = Path(args.verify_rendered_manifest).read_text(encoding="utf-8")

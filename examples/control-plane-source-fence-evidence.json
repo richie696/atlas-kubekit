@@ -1,0 +1,12 @@
+{
+  "schemaVersion": "control-plane-source-fence-evidence/v1",
+  "clusterIdentity": "cluster-example-0001",
+  "sourceTargetId": "cp-source-01",
+  "sourceHost": "192.0.2.21",
+  "sourceHostKeyFingerprint": "SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "sourceApiVIP": "192.0.2.10",
+  "assetId": "pve-asset-example-01",
+  "state": "physically-disconnected",
+  "observedAt": "2026-01-01T09:00:00Z",
+  "expiresAt": "2026-01-01T09:15:00Z"
+}

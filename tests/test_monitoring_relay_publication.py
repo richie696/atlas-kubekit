@@ -56,6 +56,7 @@ class RelayPublicationTest(unittest.TestCase):
         probe = rendered["readinessProbe"]["exec"]["command"]
         self.assertEqual(probe[:2], ["python3", "-c"])
         self.assertIn("127.0.0.1:18080/-/healthy", probe[2])
+        self.assertEqual(rendered["startupProbe"]["exec"]["command"], probe)
         self.assertEqual(rendered["livenessProbe"]["exec"]["command"], probe)
         self.assertEqual(publication.volume()["configMap"]["name"], publication.CONFIG_NAME)
 
@@ -244,12 +245,18 @@ class RelayPublicationTest(unittest.TestCase):
         publication.publish(client, params)
         config_key = (publication.CONFIG_MAP, "monitoring", publication.CONFIG_NAME)
         routes_before = json.loads(client.objects[config_key]["data"]["routes.json"])["routes"]
+        sidecar = publication._managed_sidecar(client.manager["spec"])
+        sidecar.pop("startupProbe")
+        environment_before = copy.deepcopy(sidecar["env"])
         url = "https://grafana.monitoring.home.arpa"
         for entry in (url, None):
             publication.sync_explore_entry(client, "monitoring", "stack", "stack", "0.28.1", entry)
             body = json.loads(client.objects[config_key]["data"]["routes.json"])
             self.assertEqual(body["routes"], routes_before)
             self.assertEqual(body["diagnostics"]["grafana_explore_url"], entry)
+            sidecar = publication._managed_sidecar(client.manager["spec"])
+            self.assertIn("startupProbe", sidecar)
+            self.assertEqual(sidecar["env"], environment_before)
             count = len(client.writes)
             publication.sync_explore_entry(client, "monitoring", "stack", "stack", "0.28.1", entry)
             self.assertEqual(len(client.writes), count)

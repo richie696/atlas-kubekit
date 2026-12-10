@@ -260,6 +260,19 @@ class BackupVerificationTests(FixtureCase):
 
 
 class BackupCreationTests(FixtureCase):
+    def test_etcd_version_preserves_tool_operation_error(self):
+        with (
+            patch.object(backup, "etcd_arguments", return_value=["etcdctl"]),
+            patch.object(
+                backup,
+                "run_tool",
+                side_effect=models.OperationError("ops.error.tool_failed", "etcdctl"),
+            ),
+        ):
+            with self.assertRaises(models.OperationError) as error:
+                backup.etcd_version()
+        self.assertEqual(error.exception.key, "ops.error.tool_failed")
+
     def create(self, fail=False):
         source = self.base / "source"
         source.mkdir()

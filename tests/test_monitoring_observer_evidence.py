@@ -47,7 +47,8 @@ class MonitoringObserverEvidenceTest(unittest.TestCase):
         self.assertEqual(result["risks"]["R-OBS-04"]["state"], "healthy")
 
     def test_adapter_reads_fresh_evidence_from_real_observer_sqlite_snapshot(self):
-        with tempfile.TemporaryDirectory(dir="/private/tmp") as directory:
+        temp_root = "/private/tmp" if Path("/private/tmp").is_dir() else None
+        with tempfile.TemporaryDirectory(dir=temp_root) as directory:
             observed_at = 1000
             with runtime.database(directory) as connection:
                 with patch.object(store, "time", Namespace(time=lambda: observed_at)):
@@ -136,7 +137,8 @@ class MonitoringObserverEvidenceTest(unittest.TestCase):
                    "risks": [{"riskId": "R-EDGE-01", "status": "uncovered", "reasons": ["not-configured"],
                               "dataEvidence": {"targets": []}}], "targetInventory": {"state": "unverified"}}
         client = type("Client", (), {"cluster_identity": lambda self: "atlas-e2e-lab"})()
-        with tempfile.TemporaryDirectory(dir="/private/tmp") as directory:
+        temp_root = "/private/tmp" if Path("/private/tmp").is_dir() else None
+        with tempfile.TemporaryDirectory(dir=temp_root) as directory:
             args.output_dir = directory
             with patch.object(monitoring, "Kubernetes", return_value=client), \
                  patch.object(monitoring.coverage_report, "read_scope", return_value={}), \

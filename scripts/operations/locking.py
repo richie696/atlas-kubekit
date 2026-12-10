@@ -11,7 +11,7 @@ from .reporting import private_directory
 
 
 @contextmanager
-def exclusive_lock(directory, name):
+def _file_lock(directory, name, operation):
     if not re.fullmatch(r"[a-z0-9-]{1,80}", name):
         raise OperationError("ops.error.path")
     directory = private_directory(directory)
@@ -25,9 +25,21 @@ def exclusive_lock(directory, name):
         ):
             raise OperationError("ops.error.path")
         try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fcntl.flock(fd, operation | fcntl.LOCK_NB)
         except BlockingIOError:
             raise OperationError("ops.error.locked") from None
         yield
     finally:
         os.close(fd)
+
+
+@contextmanager
+def exclusive_lock(directory, name):
+    with _file_lock(directory, name, fcntl.LOCK_EX):
+        yield
+
+
+@contextmanager
+def shared_lock(directory, name):
+    with _file_lock(directory, name, fcntl.LOCK_SH):
+        yield

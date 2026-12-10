@@ -1,0 +1,13 @@
+{
+  "schemaVersion": "longhorn-pvc-restore-request/v1beta1",
+  "clusterIdentity": "source-cluster-0001",
+  "recoveryPointId": "rp-volume-01",
+  "restoreRequestId": "restore-try-01",
+  "catalogTargetId": "offsite-a",
+  "restoreTargetId": "restore-cluster-b",
+  "targetNamespace": "recovered",
+  "targetPvcName": "database-copy",
+  "storageClassName": "longhorn",
+  "replicaCount": 2,
+  "isolated": true
+}

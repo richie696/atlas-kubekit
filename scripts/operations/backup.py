@@ -70,6 +70,12 @@ def operation_lock():
         yield
 
 
+def ensure_etcd_tools():
+    """Prepare the source-matched etcd toolchain under the host mutation lock."""
+    with operation_lock():
+        return etcd_tools.ensure()
+
+
 def run_tool(args, *, timeout=180):
     """Do not publish tool output: failures may contain private source data."""
     args = list(args)
@@ -184,6 +190,8 @@ def snapshot_size():
         if not isinstance(size, int) or not 0 < size <= MAX_BYTES:
             raise ValueError()
         return size
+    except OperationError:
+        raise
     except (ValueError, TypeError, KeyError, IndexError):
         raise OperationError("ops.error.integrity") from None
 
@@ -201,6 +209,8 @@ def etcd_version():
             if not match or match[1] != server:
                 raise ValueError()
         return server
+    except OperationError:
+        raise
     except (ValueError, TypeError, KeyError, IndexError):
         raise OperationError("ops.restore.version") from None
 
@@ -280,6 +290,15 @@ def create_backup(output, *, run_id, version, created_at, facts, scope, recipien
                     applications=False,
                 ),
             )
+            if scope == "control-plane":
+                versions = facts.get("versions")
+                kubernetes_version = (
+                    versions.get("kubernetes") if isinstance(versions, dict) else None
+                )
+                if not isinstance(kubernetes_version, str) or not re.fullmatch(
+                        r"v[0-9]+\.[0-9]+\.[0-9]+", kubernetes_version):
+                    raise OperationError("ops.error.changed")
+                manifest["kubernetesVersion"] = kubernetes_version
             with tarfile.open(payload, "w") as archive:
                 for record in records:
                     source = Path("/") / record["path"]

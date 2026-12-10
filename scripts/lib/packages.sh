@@ -47,8 +47,8 @@ atlas_apt() {
   else status=$?; atlas_t common.package.lock_timeout >&2; printf '\n' >&2; return "$status"; fi
   if [ -f /var/lib/k8s-deploy/materials.json ]; then
     DEBIAN_FRONTEND=noninteractive "${command_timeout_prefix[@]}" python3 /usr/local/lib/k8s-deploy/scripts/operations/materials/runtime.py apt \
-      -o "DPkg::Lock::Timeout=$timeout" -o Acquire::Retries=0 "$@"
+      -o "DPkg::Lock::Timeout=$timeout" -o Acquire::ForceIPv4=true -o Acquire::Retries=0 "$@"
   else
-    DEBIAN_FRONTEND=noninteractive "${command_timeout_prefix[@]}" apt-get -o "DPkg::Lock::Timeout=$timeout" -o Acquire::Retries=3 "$@"
+    DEBIAN_FRONTEND=noninteractive "${command_timeout_prefix[@]}" apt-get -o "DPkg::Lock::Timeout=$timeout" -o Acquire::ForceIPv4=true -o Acquire::Retries=3 "$@"
   fi
 }

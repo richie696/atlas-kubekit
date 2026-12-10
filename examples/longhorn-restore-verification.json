@@ -1,0 +1,8 @@
+{
+  "schemaVersion": "longhorn-restore-verification/v1",
+  "restoreTargetId": "restore-cluster-b",
+  "recoveryPointId": "rp-volume-01",
+  "probeImage": "registry.example/restore-probe@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "knownFile": "backup/known.txt",
+  "expectedSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+}

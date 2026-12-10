@@ -13,6 +13,7 @@ import uuid
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
+from ..kube_labels import is_sha256_label
 from ..models import OperationError
 from .ssh import arguments
 
@@ -40,6 +41,10 @@ KINDS = frozenset(
         "event",
         "volumeattachment",
         "replicas.longhorn.io",
+        "volumes.longhorn.io",
+        "backuptargets.longhorn.io",
+        "snapshots.longhorn.io",
+        "backups.longhorn.io",
         "prometheuses.monitoring.coreos.com",
         "prometheusagents.monitoring.coreos.com",
         "prometheusrules.monitoring.coreos.com",
@@ -135,6 +140,10 @@ class Kubernetes:
             "endpoints",
             "endpointslice",
             "persistentvolumeclaim",
+            "volumes.longhorn.io",
+            "backuptargets.longhorn.io",
+            "snapshots.longhorn.io",
+            "backups.longhorn.io",
             "event",
             "prometheusrules.monitoring.coreos.com",
             "podmonitors.monitoring.coreos.com",
@@ -159,6 +168,131 @@ class Kubernetes:
         self._guard_center_resource(value)
         return self.call(["create", "-f", "-", "-o", "json"], value=value, allow_failure=True)
 
+    def create_required(self, value):
+        """Create a resource and preserve failure semantics for idempotent engines."""
+        if not isinstance(value, dict) or value.get("kind") not in (
+                "Snapshot", "Backup", "Volume", "PersistentVolume", "PersistentVolumeClaim"):
+            raise OperationError("ops.change.invalid_parameters")
+        metadata = value.get("metadata")
+        expected_version = "longhorn.io/v1beta2" if value["kind"] in (
+            "Snapshot", "Backup", "Volume") else "v1"
+        if (not isinstance(metadata, dict) or value.get("apiVersion") != expected_version
+                or not isinstance(metadata.get("name"), str)):
+            raise OperationError("ops.change.invalid_parameters")
+        resource_name(metadata["name"])
+        if value["kind"] in ("Snapshot", "Backup", "Volume"):
+            if metadata.get("namespace") != "longhorn-system":
+                raise OperationError("ops.change.invalid_parameters")
+        elif value["kind"] == "PersistentVolume":
+            if "namespace" in metadata:
+                raise OperationError("ops.change.invalid_parameters")
+        elif (not isinstance(metadata.get("namespace"), str)
+              or not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?",
+                                  metadata["namespace"])):
+            raise OperationError("ops.change.invalid_parameters")
+        self._guard_center_resource(value)
+        return self.call(["create", "-f", "-", "-o", "json"], value=value)
+
+    def create_restore_probe_pod(self, value):
+        """Create the narrowly shaped, non-privileged pod used by K1-V PVC checks."""
+        if (not isinstance(value, dict) or value.get("apiVersion") != "v1"
+                or value.get("kind") != "Pod"):
+            raise OperationError("ops.change.invalid_parameters")
+        metadata = value.get("metadata", {})
+        spec = value.get("spec", {})
+        labels = metadata.get("labels", {})
+        containers = spec.get("containers", [])
+        volumes = spec.get("volumes", [])
+        if (not re.fullmatch(r"atlas-verify-[a-f0-9]{18}-[ab]", metadata.get("name", ""))
+                or not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?",
+                                    metadata.get("namespace", ""))
+                or labels.get("atlas-kubekit.io/restore-verifier") != "longhorn-pvc-v1"
+                or not is_sha256_label(labels.get("atlas-kubekit.io/restore-request-sha256"))
+                or spec.get("automountServiceAccountToken") is not False
+                or spec.get("restartPolicy") != "Never"
+                or "nodeName" in spec
+                or spec.get("hostNetwork") is True or spec.get("hostPID") is True
+                or spec.get("hostIPC") is True or spec.get("shareProcessNamespace") is True
+                or spec.get("hostUsers") is True
+                or spec.get("securityContext", {}).get("runAsNonRoot") is not True
+                or spec.get("securityContext", {}).get("runAsUser") != 10001
+                or spec.get("securityContext", {}).get("runAsGroup") != 10001
+                or spec.get("securityContext", {}).get("seccompProfile", {}).get("type")
+                    != "RuntimeDefault"
+                or len(containers) != 1 or len(volumes) != 1):
+            raise OperationError("ops.change.invalid_parameters")
+        container = containers[0]
+        mounts = container.get("volumeMounts", [])
+        if (not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9./:_-]{0,250}@sha256:[0-9a-f]{64}",
+                             container.get("image", ""))
+                or container.get("command") != ["sh", "-ec", "sleep 3600"]
+                or container.get("securityContext", {}).get("allowPrivilegeEscalation") is not False
+                or container.get("securityContext", {}).get("readOnlyRootFilesystem") is not True
+                or container.get("securityContext", {}).get("capabilities", {}).get("drop") != ["ALL"]
+                or container.get("name") != "verify"
+                or len(mounts) != 1 or mounts[0].get("mountPath") != "/data"
+                or mounts[0].get("name") != "restored"
+                or mounts[0].get("readOnly") is True
+                or volumes[0].get("name") != "restored"
+                or not isinstance(volumes[0].get("persistentVolumeClaim", {}).get("claimName"), str)
+                or not re.fullmatch(r"[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?",
+                                    volumes[0].get("persistentVolumeClaim", {}).get("claimName", ""))):
+            raise OperationError("ops.change.invalid_parameters")
+        self.call(["create", "-f", "-", "-o", "json"], value=value)
+
+    def exec_restore_probe(self, namespace, pod, command):
+        """Run only read/hash or the fixed base64-write operation in a verifier pod."""
+        resource_name(namespace)
+        if not re.fullmatch(r"atlas-verify-[a-f0-9]{18}-[ab]", pod):
+            raise OperationError("ops.change.invalid_parameters")
+        path = r"/data/\.atlas-kubekit-restore-[a-f0-9]{24}"
+        scripts = (
+            r"set -C; umask 077; printf '%s' '[A-Za-z0-9+/=]+' \| base64 -d > " + path + r" && sync",
+            r"if test -L " + path + r"; then printf SYMLINK; elif test -e " + path +
+            r"; then sha256sum -- " + path + r"; else printf ABSENT; fi",
+        )
+        sha_read = (isinstance(command, list) and len(command) == 3
+                    and command[:2] == ["sha256sum", "--"]
+                    and re.fullmatch(r"/data/[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*",
+                                     command[2]))
+        shell_read = (isinstance(command, list) and len(command) == 3
+                      and command[:2] == ["sh", "-ec"]
+                      and re.fullmatch(scripts[1], command[2]))
+        shell_write = (isinstance(command, list) and len(command) == 3
+                       and command[:2] == ["sh", "-ec"]
+                       and re.fullmatch(scripts[0], command[2]))
+        if not (sha_read or shell_read or shell_write):
+            raise OperationError("ops.change.invalid_parameters")
+        paths = ([command[2]] if command[0] == "sha256sum" else
+                 re.findall(r"/data/[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*", command[2]))
+        if any(part in (".", "..") for path in paths for part in path.split("/")):
+            raise OperationError("ops.change.invalid_parameters")
+        output = self.call(["exec", "-n", namespace, pod, "--", *command],
+                           json_output=False)
+        return output
+
+    def delete_restore_probe_pod(self, namespace, pod, digest, uid, resource_version):
+        resource_name(namespace)
+        if (not re.fullmatch(r"atlas-verify-[a-f0-9]{18}-[ab]", pod)
+                or not is_sha256_label(digest)
+                or not isinstance(uid, str) or not re.fullmatch(r"[A-Za-z0-9-]{1,128}", uid)
+                or not isinstance(resource_version, str)
+                or not re.fullmatch(r"[A-Za-z0-9._:-]{1,128}", resource_version)):
+            raise OperationError("ops.change.invalid_parameters")
+        current = self.get("pod", pod, namespace, optional=True)
+        if current is None:
+            return
+        labels = current.get("metadata", {}).get("labels", {})
+        if (labels.get("atlas-kubekit.io/restore-verifier") != "longhorn-pvc-v1"
+                or labels.get("atlas-kubekit.io/restore-request-sha256") != digest):
+            raise OperationError("ops.protection.longhorn_restore_integrity")
+        value = {"apiVersion": "v1", "kind": "DeleteOptions",
+                 "preconditions": {"uid": uid, "resourceVersion": resource_version}}
+        path = "/api/v1/namespaces/" + namespace + "/pods/" + pod
+        self.call(["delete", "--raw=" + path, "-f", "-"], value=value)
+        self.call(["wait", "--for=delete", "pod/" + pod, "-n", namespace,
+                   "--timeout=60s"], timeout=70, json_output=False)
+
     def _guard_center_resource(self, value):
         """Do not publish central rule/routing resources into a push-only Agent cluster."""
         if not isinstance(value, dict) or value.get("kind") not in ("PrometheusRule", "AlertmanagerConfig"):
@@ -180,6 +314,29 @@ class Kubernetes:
         if len(parts) != 3 or not parts[0] or not parts[1] or parts[2] != 'present':
             raise OperationError("ops.monitoring.email_secret")
         return {'uid': parts[0], 'resourceVersion': parts[1]}
+
+    def managed_secret_identity(self, namespace, name, key):
+        """Read only Secret identity/ownership and key presence, never its data."""
+        namespace = resource_name(namespace)
+        name = resource_name(name)
+        if not isinstance(key, str) or not re.fullmatch(r"[A-Za-z0-9._-]{1,253}", key):
+            raise OperationError("ops.change.invalid_parameters")
+        template = ('{{printf "%s\\t%s\\t%s\\t%s\\t" .metadata.uid .metadata.resourceVersion '
+                    '(index .metadata.labels "atlas-kubekit.io/managed-by") '
+                    '(index .metadata.labels "atlas-kubekit.io/component") '
+                    '}}{{if index .data "' + key + '"}}present{{else}}missing{{end}}')
+        raw = self.call(["get", "secret", name, "-n", namespace, "--ignore-not-found",
+                         "-o", "go-template=" + template], json_output=False)
+        if not raw:
+            return None
+        parts = raw.split("\t")
+        if len(parts) != 5 or not parts[0] or not parts[1] or parts[4] not in ("present", "missing"):
+            raise OperationError("ops.change.kubernetes")
+        for index in (2, 3):
+            if parts[index] in ("<no value>", "%!s(<nil>)"):
+                parts[index] = ""
+        return {"uid": parts[0], "resourceVersion": parts[1], "owner": parts[2],
+                "component": parts[3], "present": parts[4] == "present"}
 
     def notification_secret_identities(self, namespace):
         """Read identity and ownership labels for setup-owned Secrets, never their data."""
