@@ -1,5 +1,32 @@
 # 可销毁环境验收驱动
 
+`python3 tests/e2e/control_plane_restore_engine_smoke.py --confirm atlas-control-plane-restore-engine` 在
+`python:3.12-slim --network none --rm` 容器中以 root 执行正式 C2 Engine 生成的 Linux 远端脚本，使用受控
+`ctr`、`kubeadm`、`systemctl`、`ip`、`openssl` 和 `curl` 命令替身，检查远端检查顺序、快照恢复文件布局、
+目标证书/manifest 阶段、API `/readyz` 成功结果及 K1-V 后暂存明文清理；另注入 etcd snapshot restore 与 kubeadm bootstrap
+失败，检查 phase checkpoint 保持为 running、staging 和敏感材料被保留供诊断，且失败路径没有报告成功或触发成功后清理。
+对同一部分写入目标的自动重试必须在覆盖 checkpoint 或调用 kubeadm/containerd 前拒绝，避免把旧失败阶段误报为新尝试。
+容器不挂载宿主机目录，退出后自动删除。
+该运行证明生成脚本在 Linux Python/root 文件权限语义下可执行；命令替身不运行真实 etcd、kubeadm 或 Kubernetes，
+也不证明 SSH、S3/age 解密或隔离目标的真实恢复成功。需要 Docker 和本地已有 `python:3.12-slim` 镜像。
+
+`python3 tests/e2e/postgresql_backup_restore_smoke.py --confirm atlas-postgresql-e2e` 在隔离 Docker 网络中启动本次专属的 PostgreSQL 16 源/目标实例及工具运行器，自动创建临时 CA 和随机数据库口令，经真实 TLS `verify-full` 路径执行 D1 age 加密导出、D2 新库恢复，并核对已知记录、主键/唯一/check 约束、恢复后写入、错误恢复密钥建库前拒绝和已有目标保护。D2 通过 `PostgreSQLRestoreExecution` 接线 K1-V 私有 SQLite 历史，脚本读回成功恢复、凭据拒绝、目标冲突三条结果。测试只清理带本轮唯一名称/标签的容器、网络及运行器镜像；不接触其他容器，不将凭据放入命令参数或输出。需要 Docker 服务、已缓存 `postgres:16` 与 `postgres:16-alpine` 镜像、OpenSSL，以及运行器构建时可访问 Alpine 软件源以安装 age/Python。它证明本机单机隔离实例上的 D1/D2 引擎、TLS 信任配置和 D2 结果持久化，不证明 06 菜单接线、真实 S3 发布、VM116 断源取回或跨 VM 故障域。成功时将恢复点 ID、制品哈希和引擎版本打印到终端供验收记录；未显式传入确认标记时不会启动容器。
+
+为执行 E1 源端中断恢复验收，可与真实 VM117 S3/正式 06 U5 路径组合运行：
+
+```bash
+ATLAS_E0_SSH_CONFIG="$HOME/.ssh/config" \
+ATLAS_E0_S3_HOSTKEY_SHA256='SHA256:经可信控制台或 Proxmox Guest Agent 核验的 VM117 指纹' \
+bash tests/e2e/run_postgresql_s3_backup_smoke.sh \
+  --confirm atlas-postgresql-e2e --protection-runtime-cli --stop-source-before-restore
+```
+
+`--stop-source-before-restore` 必须与 `--protection-runtime-cli` 一起使用。它只接受本轮随机名 `atlas-kubekit-pg-e2e-<12位随机值>-source`，在正式 06 U5 恢复前停止该隔离 PostgreSQL 源容器，并通过 Docker 状态及 `pg_isready` 双重确认源不可达；任一检查不符即停止，不继续恢复。目标 PostgreSQL 和 RustFS/S3 保持在线。包装器退出时仍按本轮专属标签清理源/目标/runner 容器、网络及镜像。此选项只模拟源数据库故障，不关闭真实 K8s 控制面或 VM116 管理机；要证明独立管理机离线源恢复仍需在 E2 场景执行对应的源端网络隔离和恢复验收。
+
+2026-12-05 在 VM117 RustFS 1.0.7 上完成该 E1 真实路径，退出码 0。P4/U1 request `req-3a2d646181014e9894f9e45f1931ed36` 发布后停止隔离 source；验证 source 容器状态 `false`、runner 的 `pg_isready` 返回不可达，再从正式 06 U5 入口恢复到新 PostgreSQL 数据库。已知记录、三类约束、提交写入、错误密钥和目标冲突历史全部符合预期。U5 恢复点 `rp-beb6815621c94150b4904b9ddf6b95d3`，SHA-256 `86af3eb9d41add459fd32348549ee68e639fc7bd3cba224c8a33307dcc58df47`。脚本确认专属 S3 前缀已清理；结束后 Docker 查询未发现本轮容器、网络、卷或 runner image。逐轮测试记录已归档。
+
+当启用 S3 配置的 bucket 创建/预检时，脚本先读取对象存储健康端点的 HTTP `Date`，要求其与运行器 UTC 时间相差不超过 900 秒；缺少/无效时间或偏差超限都会在创建 bucket 和 SigV4 写入前明确失败。该检查用于避免把时钟不同步误诊为凭据故障，不会自动修改操作系统时间或 NTP。
+
 `monitoring_prometheus.py --confirm atlas-monitor-e2e` 启动临时 Prometheus 和既有测试 exporter，验证目标正常但样本过期、精确选择器新鲜、零匹配、多序列匹配、目标断开与恢复。测试同时核对样本通过后风险仍需通知证据，退出前清理专属容器和网络。
 
 `monitoring_operator.py` 的基础场景同时核对逐风险规则来源。测试创建两条同组同名规则声明，只选中其中一条，确认另一条仍报告漏载。调整选择标签后，等待两条规则真实加载且求值健康，并清理专属规则和临时 Kind 集群。
@@ -56,6 +83,7 @@ Alertmanager、回环鉴权接收服务和受控机器人替身之间的触发�
 它不访问真实 LB 节点、验证真实防火墙/Prometheus Operator，或检查 Keepalived/VIP 漂移。
 运行前需本机缓存 `haproxy:2.8-alpine` 和 `python:3.13-slim` 镜像。
 `monitoring_lb_rules.py --confirm atlas-monitor-e2e` 使用固定版 promtool 验证 HAProxy 后端连接失败滚动阈值、持续排队和恢复语义；它不代表真实 LB 流量或生产阈值已验收。
+`monitoring_backup_rules.py --confirm atlas-monitor-e2e` 使用仓库固定的 `prom/prometheus:v3.14.0` 容器运行 `promtool check metrics`、`promtool check rules` 和 `promtool test rules`。它会先调用 M1 实际指标渲染器生成一个从未备份的策略和一个“最近一次失败但保留已有成功点”的策略样例，再由 promtool 校验 exposition 格式，并检查输出不含 errorCode 或凭据引用；随后覆盖从未成功、恢复点过期、通用失败、凭据拒绝、远端不可达、同名跨集群身份隔离、exporter 全部失联或目标缺失的告警触发/恢复。镜像必须已在本机缓存；测试容器使用 `--network none`，退出时按本次唯一标签清理。此测试验证实际渲染文本、规则解析和 PromQL 样例语义，不代表备份 exporter、ServiceMonitor 或监控默认安装已接线，也不代表集群抓取、通知或真实备份恢复已验收。
 `monitoring_lb_live.py --lab-profile retained-28-33 --known-hosts /绝对路径/已核验-known_hosts --confirm atlas-monitoring-lb-live-e2e-28-33`
 只允许连接固定的隔离实验室 cp1 `.28`、lb1 `.32`、lb2 `.33`；或使用
 `--lab-profile install-34-39 --confirm atlas-monitoring-lb-live-e2e-34-39` 连接新装验证集群 cp1 `.34`、lb1 `.37`、lb2 `.38`。
@@ -200,6 +228,110 @@ python3 tests/e2e/monitoring_operator.py \
 一次只运行一套完整测试集群；上一批完成后及时关闭或删除其自有 VM，再启动下一批。
 保留模板、物料或网关时明确用途，用完即释放。不要根据 IP 扫描或名称前缀删除现有集群。
 
+仓库中的固定 VM E2E 驱动统一要求 SSH 登录配置，以及通过 VM 控制台或经认证的虚拟化管理面（例如 Proxmox QEMU Guest Agent）取得的
+ED25519 SHA256 指纹。驱动只扫描公钥并逐字符比对；匹配后在本机临时创建专属 known_hosts，
+以 `StrictHostKeyChecking=yes` 连接，退出时删除临时信任文件，不修改用户全局 SSH 信任库。
+指纹不匹配、未提供登录配置或连接不可用时，驱动会在建立 SSH 会话前失败。
+
+### 控制面备份引擎实机检查（C1）
+
+该脚本只允许运行在本轮隔离源控制面 `cp1`（PVE VM119，`10.20.1.23`），要求
+Ubuntu 中可用的 `age`/`etcdctl`/`etcdutl`，并通过严格 SSH 配置固定经认证管理路径核验过的
+ED25519 主机密钥。它在本机调用 C1 引擎，对现有 kubeadm 配置和 etcd 创建加密快照，
+以临时生成的 age 私钥解密并校验清单、文件摘要、集群身份与 etcd 快照状态，然后删除
+临时明文/密文/私钥。临时文件放在本次随机远端目录，正常结束由 Python 删除，异常退出由
+远端清理陷阱通过 sudo 删除；清理失败会使脚本返回非零，避免把残留临时产物报告为通过。首次执行可能按现有设计从已缓存的 etcd 镜像提取并缓存版本匹配的
+etcd 工具。它不写 Kubernetes API，不恢复或重启集群，也不上传 S3；因此只证明
+C1 真实源节点产物，不代替 P2/S1/B1/06 接线或隔离恢复验收。
+
+```bash
+ATLAS_E0_SSH_CONFIG=/绝对路径/SSH认证配置 \
+ATLAS_E0_CP_HOSTKEY_SHA256='SHA256:从cp1控制台或已认证虚拟化管理面取得的指纹' \
+  bash tests/e2e/run_control_plane_backup_smoke.sh
+```
+
+执行使用 `sudo -n`，并再次核对 hostname 与固定地址；失败只输出脱敏错误码。若主机指纹
+与当前握手结果不逐字符相同，禁止连接或把扫描值写入信任文件。经虚拟化管理面取得时，
+必须通过已验证的管理会话和 Guest Agent 在指定 VM 内读取 ED25519 公钥指纹；不能仅凭网络扫描建立信任。
+
+B1 组合验收使用 `tests/e2e/run_control_plane_s3_backup_smoke.sh`，在同一隔离 cp1 上接入真实 C1、P2 和 RustFS 1.0.7。它验证 P2 本地历史与 K1-P 完成 marker 中 request/run/recovery-point 身份一致、远端清单和制品可由临时 age identity 解密校验，并在 marker 写入后丢失一次发布回执，确认重试复用已有 marker 且不重复生成快照。脚本只使用 E0 专用桶内随机策略/请求前缀，成功与失败均清理本轮前缀；S3 凭据经 VM117 严格指纹校验后读取，经 SSH stdin 传入 cp1 进程，不写入远端配置。执行需提供 cp1 和 RustFS 两个已核验指纹：
+
+```bash
+ATLAS_E0_SSH_CONFIG=/绝对路径/SSH认证配置 \
+ATLAS_E0_CP_HOSTKEY_SHA256='SHA256:从cp1控制台或已认证虚拟化管理面取得的指纹' \
+ATLAS_E0_S3_HOSTKEY_SHA256='SHA256:从atlas-050-s3控制台取得的指纹' \
+  bash tests/e2e/run_control_plane_s3_backup_smoke.sh
+```
+
+可选参数 `--protection-runtime-cli` 会额外走正式 `06-maintain-cluster.sh --protection-backup-run`，通过受保护引用与 v1beta2 策略装配 P4/U1，并核对运行历史、恢复点、解密制品及秘密不落入输出。该模式先读取 RustFS `/health/ready` 的 HTTP `Date`，要求本机、RustFS 和源控制面时钟均在 900 秒容差内；时钟未就绪时在 S3 签名请求、etcd 快照和策略执行前以 `s3-clock-skew` 退出。该预检证明安全失败行为，不代表备份链路通过。2026-12-05 实机尝试因 VM119 时钟比 RustFS 慢约 68 分钟而按预期停止；未创建 S3 对象，临时目录已清理。不得为通过验收而关闭时钟保护。
+
+时钟差需定位时，可运行只读诊断 `tests/e2e/s3_clock_drift_live.sh`。它使用已核验 ED25519 pin 经 SSH 读取 RustFS VM 与源 CP guest UTC，并将 RustFS readiness HTTP `Date` 与 guest 时间交叉比较，再比较本机 UTC；输出秒级差值及 900 秒判定。不读取 S3 凭据、不创建对象、不修改远端状态。运行前设置 `ATLAS_E0_SSH_CONFIG`、`ATLAS_E0_S3_HOSTKEY_SHA256` 与 `ATLAS_E0_CP_HOSTKEY_SHA256`。
+
+VM117 NTP 不同步时，可运行只读诊断 `tests/e2e/ntp_network_diagnostic_live.sh`。它用同一个已核验 VM117 ED25519 pin 读取 chrony 状态、DNS、上游 IPv4 路由与 guest 出站防火墙状态；不会发送校时请求或改配置。运行前设置 `ATLAS_E0_SSH_CONFIG` 和 `ATLAS_E0_S3_HOSTKEY_SHA256`。
+
+若已保存的 VM117 指纹不匹配，可先运行 `python3 tests/e2e/proxmox_vm117_ssh_hostkey_live.py --expected-fingerprint 'SHA256:控制台确认的指纹'`。该工具只通过固定 PVE 指纹建立 SSH，再由 QEMU Guest Agent 在固定 VM117 上执行 `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`，并与已确认值比较；它不会连接 guest SSH、信任网络 `ssh-keyscan` 值、改动 VM 或自动更新信任配置。只有通过可信管理面重新核对后，才可将 Guest Agent 实测指纹作为后续 SSH pin。
+
+若要区分 VM tap/PVE 桥接出口与更下游的丢包，可运行 `tests/e2e/ntp_bridge_path_diagnostic_live.sh`。运行前设置 `ATLAS_E0_SSH_CONFIG`、`ATLAS_E0_PVE_HOSTKEY_SHA256` 和 `ATLAS_E0_S3_HOSTKEY_SHA256`，指纹须经控制台核验。它在 PVE `vmbr0` 所属物理 bridge port 上最多抓取 10 秒，并从 VM117 向固定 NTP 地址 `119.28.206.193:123` 发一个 48 字节请求。它不修改网络配置或系统时钟，结束时清理本地临时信任和抓包输出。该探测只定位此条请求是否到达 PVE 物理出口及是否观察到回包；没有路由器抓包时，不能区分网关、WAN uplink 和更上游的过滤。
+
+2026-12-03 在真实 cp1/RustFS 1.0.7 上通过：etcd 3.6.8 revision `641731`，加密制品 SHA-256 `198a83639ee6c6210cc4a25fb81bb2513283045419250db6f455fdbb3b5b7fb1`，大小 12,997,928 bytes；marker 与首次尝试历史的 run ID 对齐，回执丢失重试未重复快照，制品解密覆盖检查通过。测试前两次失败均为新验收断言缺陷，已修正并完成一次完整成功复跑。详细身份和重试记录已归档。该脚本不证明 06 用户入口、正式恢复密钥提供器或隔离目标恢复。
+
+2026-12-04 当前工作树复验：etcd 3.6.8 revision `658836`，恢复点 `point-d23ee5374d9d3a55c36eee2c150936a0`，制品 SHA-256 `dab00c0ec5e6b22b7194d92ea2a26e44a1cf9677b97fc2f5bd2cc20fae97306e`。脚本输出确认 marker/P2 历史身份一致、回执丢失重试未重复快照、解密覆盖验证通过，退出清理完成。详见上述 E0 记录；验收边界不变。
+
+S1 RustFS 实机冒烟也会在真实端点上组合 P2 协调器与 SQLite 运行历史，使用临时制品夹具验证同一请求并发只发布一次、完成标记回执丢失后先记为待核实并在重试时复用唯一恢复点；还会确认运行历史不包含 S3 凭据。该组合不验证 PostgreSQL、Longhorn 或控制面引擎的真实备份加密。它使用同一认证配置和临时指纹固定方式：
+
+```bash
+ATLAS_E0_SSH_CONFIG=/绝对路径/SSH认证配置 \
+ATLAS_E0_S3_HOSTKEY_SHA256='SHA256:从atlas-050-s3控制台复制的指纹' \
+  bash tests/e2e/run_s3_recovery_points_smoke.sh
+```
+
+本地可运行 `python3 -m unittest tests.test_e2e_wrapper_cleanup`，用 SSH/命令替身检查 C1、S3 和 PostgreSQL→S3 包装器的状态码保留及临时资源清理失败路径。它不连接 VM，也不代替下面记录的真实环境结果。
+
+本机也可运行 `bash tests/e2e/run_s3_recovery_points_local.sh`，使用缓存的 RustFS 1.0.0 镜像和随机凭据创建独立容器、网络与数据卷，执行同一 S3 smoke；退出时会核对本轮容器、网络、卷和临时目录均已清理，不使用 VM117 或现有共享 RustFS 容器。
+
+2026-12-02 在 RustFS 1.0.7 上已执行通过，并包含部分制品上传中断后旧恢复点仍能发现和校验取回、错误凭据拒绝、缺失/篡改制品识别，以及 P2 并发和回执丢失重试。脚本通过本机严格校验的临时 ED25519 host pin 建连；传输清单必须包括 P2 coordinator 及其依赖模块。首次运行曾因漏传该模块失败，已补齐并复跑通过。测试桶由远端 Python 驱动在 `finally` 中清理；远端临时目录由 shell 收尾按本轮随机路径删除并确认不存在。若任一清理失败，脚本返回非零，不能将残留资源报告为通过。VM117 的 RustFS 服务配置不变。该测试仍不代表 VM116 的 06 管理机断源流程或真实 PostgreSQL/Longhorn 引擎验收。
+
+2026-12-02 当前锁改动在本机 RustFS 1.0.0 再次执行同一 smoke 通过；新增真实 S3 双向竞态断言：下载进行时清理返回 `ops.error.locked` 且完成标记仍存在；清理持有排他锁时下载被拒绝且无目标文件。临时 Docker 资源和私有测试目录均清理并核对；已有 `milvus-rustfs` 共享容器仍保持运行。本结果验证真实对象存储协议路径，但不是 VM117 RustFS 1.0.7 的复验。
+
+B3 增加真实 PostgreSQL D1 → P2 → RustFS → K1-P 组合验收：启动隔离 PostgreSQL 16 源/目标实例，通过固定 VM117 获取 E0 专用 S3 凭据到本机 `0700` 临时目录的 `0600` 文件，P2 发布后调用正式 06 CLI `--recovery-points-list` 和 `--recovery-point-fetch`，核对 Beta JSON、恢复点身份、大小/哈希及 SQLite 尝试记录与远端完成清单的一致性，再用取回制品完成 D2 恢复验收。增加可选 `--protection-runtime-cli`，用相同隔离 PostgreSQL 与 S3 服务，通过真实 `ProtectedReferenceStore` 保存版本引用、保存 v1beta2 策略，再运行正式 `06-maintain-cluster.sh --protection-backup-run`；验收 CLI 输出、SQLite 成功历史、远端恢复点目录和策略/历史/输出无秘密。该增量只使用本轮唯一 clusterIdentity 前缀，沿用原 wrapper 清理规则。UUID 集群与策略前缀只归本次运行，脚本在成功结束时清理该前缀；资源限制和清理规则与 PostgreSQL E2E 相同。脚本不会信任扫描出来的指纹，主机指纹不匹配时不连接。
+
+```bash
+ATLAS_E0_SSH_CONFIG=/绝对路径/SSH认证配置 \
+ATLAS_E0_S3_HOSTKEY_SHA256='SHA256:从atlas-050-s3控制台复制的指纹' \
+  bash tests/e2e/run_postgresql_s3_backup_smoke.sh
+```
+
+仅验证本机完整组合时，也可运行 `python3 tests/e2e/postgresql_backup_restore_smoke.py --confirm atlas-postgresql-e2e --local-rustfs`。它使用已缓存的 `rustfs/rustfs:1.0.0` 镜像、随机测试密钥、独立 Docker 网络与数据卷，退出时清理所有本轮资源；不访问 VM117。
+
+2026-12-02 在 VM117 RustFS 1.0.7 上，严格 pin 的 `run_postgresql_s3_backup_smoke.sh` 通过：真实 PostgreSQL 16.15 TLS `verify-full` 导出与 age 加密、P2 发布、正式 06 列表/取回 CLI、下载 SHA-256 验证、D2 隔离恢复/约束/写入及错误密钥和目标冲突保护。首次运行因固定验收桶不存在而在发布前返回 404；驱动现会幂等创建专用 `atlas-e0-temporary` 桶，重跑成功。之后脚本扩展同名对象跨集群隔离、跨集群取回拒绝、错误 S3 凭据分类、损坏制品 SHA-256 拒绝及发布回执丢失后的 P2 同请求重试断言，并再次在本机 RustFS 1.0.0 和 VM117 RustFS 1.0.7 通过。VM117 最新恢复点 `rp-bbe2489e8db44cf1ab14f39e3a55c57e`，制品 SHA-256 `d38ac1de605023fae9e20e6f1015c22868a642a43bb643a42d5130b6f5a25b18`。每次成功运行的本轮 UUID 对象前缀由脚本清理；临时隔离 PostgreSQL、RustFS、网络、卷和 runner image 已清理。
+
+2026-12-02 修复本地临时凭据清理状态传播后，使用 VM117 控制台确认的指纹复跑完整脚本，退出码 0。最新恢复点 `rp-d66d5210152a4ff5be60bd41f4d33fb8`，制品 SHA-256 `0e50444f7ce49abe46bac97dcbf3a5f4b6f2b888c75d673018f822f848ce1564`；源/目标版本、完整性和失败保护与上述范围一致。本机临时配置文件按 0600 创建并由 trap 清理，检查未发现本轮临时目录残留。
+
+2026-12-02 在当前工作树重跑并通过：PostgreSQL 16.15 TLS `verify-full` 导出、age 加密、P2 丢回执重试且未重复导出、正式 06 CLI 恢复点列表/取回及跨集群隔离、D2 数据/约束/写入、错误密钥和目标冲突保护、K1-V 结果持久化。恢复点 `rp-f84ccf5ec2874e9babbf8634e9eec822`，制品 SHA-256 `547f1d8caaa69dc548086f813e5a36c1ed1f630297cbfa91489b0e8bf4d8b9d1`；临时容器、网络、数据卷、runner 镜像和凭据文件已清理。
+
+验证正式 06 的 v1beta2/P4/U1 运行时装配时，在相同 VM117 RustFS wrapper 后增加参数：
+
+```bash
+bash tests/e2e/run_postgresql_s3_backup_smoke.sh --protection-runtime-cli
+```
+
+它会在 E2E runner 内生成只属于本轮的策略引用和 profile，运行正式 06 CLI 并检查本地成功历史和远端目录；退出清理本轮恢复点前缀、隔离 PostgreSQL、网络、runner 镜像和临时凭据。该场景不测试终端交互式 profile 输入、systemd 调度或跨 VM 断源恢复。
+
+此 E2E 证明 D1、P2、S3 Adapter、K1-P 和正式 06 CLI 列表/取回命令以及 D2 引擎协同，并在本地和 VM117 实际 S3 端点验证相同 objectId/name 的集群隔离、跨集群取回拒绝、错误凭据和损坏制品分类；它仍不证明 06 菜单交互、生产凭据/策略配置解析、VM116 断源用户流程或跨物理故障域恢复。
+
+#### 2026-12-05 真实组合验收结果
+
+使用经 Proxmox Guest Agent 核对的 VM117 SSH 指纹，运行：
+
+```bash
+ATLAS_E0_SSH_CONFIG="$HOME/.ssh/config" \
+ATLAS_E0_S3_HOSTKEY_SHA256='SHA256:pN1oSt4ALIoibU4bxupIIv5HAC/w71o/yoQcN7+1PYs' \
+bash tests/e2e/run_postgresql_s3_backup_smoke.sh \
+  --confirm atlas-postgresql-e2e --protection-runtime-cli
+```
+
+退出码 0。实际验证 PostgreSQL 16.15 TLS `verify-full` 导出、age 加密、VM117 RustFS 发布、正式 06 列表/取回和 K1-P、S1 丢失发布回执后的幂等重试、D2 新库恢复数据/约束/写入、错误密钥在建库前拒绝、既有目标保护、跨集群隔离和错误/损坏制品拒绝、K1-V 三类结果持久化，以及正式 06 v1beta2 P4/U1 执行。恢复点 `rp-a0dc66dfd1194f48bb17671faf0838f1`，SHA-256 `5240b0403ef8c430e4652a79b665f7026f67e97995c0b2a6bbbaa532e2c3ab99`；P4/U1 请求 `req-cf46923c234349579ad5797cc51631c2`，恢复点 `rp-daf1d3fa215b4ce6903b0eb8390d163a`。本轮 Docker 容器、网络、卷、runner 镜像及本地凭据清理后复查无残留；远端 S3 唯一前缀执行了包装器清理，但没有独立查询确认删除。此结果不覆盖 VM116 定时调度/断源、G5 持续 NTP、Longhorn/控制面引擎恢复、监控 K8s 实机或跨物理故障域。
+
 先核对 Proxmox VM ID、标签和实例归属，再通过控制台/QGA 在每台独立克隆写入
 root 拥有的 `/etc/atlas-kubekit-e2e-lab.json`，内容为：
 
@@ -272,3 +404,115 @@ python3 tests/e2e/monitoring_longhorn_failure.py \
 ### 日志链路自监控
 
 运行 `python3 tests/e2e/monitoring_logging_rules.py --confirm atlas-monitor-e2e` 验证默认规则时长、采集缺失和丢弃告警边界。运行 `python3 tests/e2e/monitoring_logging_pipeline.py --confirm atlas-monitor-e2e`，在一次性 Docker 网络中启动 Loki 3.7.7、Alloy 1.22.0 和 Prometheus 3.5.0。超长日志实验应触发 Loki `line_too_long` 拒收与 Alloy 投递丢弃，恢复正常写入后告警应解除。运行前本地需缓存这三个镜像。
+
+### 管理机恢复点目录实机冒烟（S2/U2）
+
+`run_manager_recovery_catalog_smoke.sh` 在 VM116 上运行正式 06 参数命令和 PTY 交互菜单，并在 VM117
+RustFS 1.0.7 发布唯一 age 加密恢复点。通过 SSH 标准输入传递 S3 凭据；凭据不写入远端配置文件、
+命令参数或测试输出。脚本只在 VM116 临时暂存 06 脚本及运行时依赖，退出时删除本轮唯一 S3
+标记/制品、管理机暂存目录和本地临时凭据文件；清理失败时返回非零状态。它先核对管理机没有
+用户/系统 kubeconfig，验证 06 列表只返回本次 clusterIdentity 的恢复点；预览核对目标、恢复位置、
+所需密钥引用和未验证可用性。取回后检查 `sha256-and-size-verified`、SHA-256、文件大小和 `0600` 权限。
+运行器还使用本轮生成的私有 age identity 解密取回的合成制品，并比对已知明文 SHA-256；该 identity 与明文仅用于本次隔离冒烟，退出时和其他临时材料一起清理。此断言证明 06 取回文件可由 age 解密，不证明正式密钥引用解析或真实集群制品恢复。
+随后以错误凭据列目录，必须被分类为认证拒绝；再把本轮制品改为等长错误字节，取回必须报完整性错误且不得留下目标文件。
+
+运行器由 `manager_recovery_catalog_isolated.sh` 包装：它只在 VM116 临时安装 `.22–.25` 和 `.30`
+源集群端点的 IPv4 `/32` 黑洞路由，保持 `.21` RustFS 路由可用；遇到预存的精确路由会拒绝继续。
+成功或失败退出都会按精确路由删除本轮条目并核对无残留。路由检查读取 `ip route show exact`，
+因为 Linux 对黑洞目标执行 `ip route get` 会返回 `Invalid argument`，不能以此判断路由未安装。
+`tests.test_manager_recovery_isolation` 用本机命令替身验证隔离范围、运行器失败清理、预存路由保护和参数预检。
+
+运行需要 SSH BatchMode 凭据，以及 VM116/VM117 的控制台确认指纹：
+
+```bash
+ATLAS_E0_SSH_CONFIG=/path/to/ssh-config \
+ATLAS_E0_MANAGER_HOSTKEY_SHA256='SHA256:...' \
+ATLAS_E0_S3_HOSTKEY_SHA256='SHA256:...' \
+bash tests/e2e/run_manager_recovery_catalog_smoke.sh
+```
+
+2026-12-02 在 VM116 实测通过：管理机不存在 `/etc/kubernetes/admin.conf`、用户 kubeconfig
+或 `/etc/atlas-kubekit`；参数命令及正式交互菜单均完成列表和取回，下载 SHA-256 与清单一致，
+文件权限为 `0600`。错误凭据和损坏制品分别得到预期分类，损坏下载没有留下目标文件；远端样例、
+管理机暂存目录和本机临时凭据均清理成功。此冒烟不执行解密或恢复，也不证明源集群网络层隔离、
+恢复密钥解析、持久运行时策略装配或目标集群恢复。
+
+本机 SSH wrapper 兼容 macOS 自带 Bash 3.2；fixture 字段解析不依赖 Bash 4 的 `mapfile`/`readarray`。
+### 旧 06 控制面备份入口实机检查
+
+`tests/e2e/run_control_plane_backup_cli_smoke.sh` 只允许通过控制台核验的 VM119 `cp1` 主机指纹运行。它使用临时 SSH host pin，把 06 入口、当前操作模块及 locales 传入远端唯一随机临时目录，实际调用 `06-maintain-cluster.sh --backup-create --scope control-plane` 和 `--backup-verify`；age identity、加密备份、报告及远端代码目录均在退出时删除，清理无法确认则脚本失败。需要设置 `ATLAS_E0_SSH_CONFIG` 与 `ATLAS_E0_CP_HOSTKEY_SHA256`。成功报告需同时出现创建/完整性 PASS、`planExecution=completed`，并确认备份可由临时 identity 解密。部分覆盖的 warning 按产品语义返回 attention（退出码 2），驱动以结构化报告判定；不要把 warning 当成未执行或失败。
+
+`python3 tests/e2e/control_plane_restore_receiver_smoke.py` 在本机已有的 `python:3.12-slim` 容器镜像内，以 `--network none --rm` 执行 C2 远端归档 receiver。它先向唯一临时容器注入错误摘要，确认 receiver 拒绝且回滚本次创建的暂存目录，再对同一 `restoreTargetId` 重试正确摘要，核验归档内容、root 所有权及 `0600` 权限。该测试不访问真实 SSH 目标，也不运行 etcd/kubeadm；它专门验证 receiver 写入和同目标安全续跑语义。镜像必须预先存在本机，不会由该脚本拉取。
+
+该冒烟只证明现有本地备份与校验命令仍能工作，不接入 P2/P4，不发布 S3，也不恢复目标集群。它不能证明备份时间或定时调度正确；运行前应确认 cp1 `timedatectl show -p NTPSynchronized` 为 `yes` 且 NTP packet count 有更新。
+
+### P3 Linux systemd 候选服务安装/升级
+
+`run_scheduler_systemd_live.sh` 通过控制台确认的 VM116 ED25519 指纹严格 pin 后，将当前候选 `scripts/`、locales、VERSION 和 06 入口覆盖到既有候选目录，再调用正式 `06-maintain-cluster.sh --protection-scheduler-service-install` 更新 per-user systemd 服务。脚本固定复用 VM116 专用 P3 状态目录，并在写入前确认策略文件和调度 SQLite 均为空，避免重启时意外触发备份；拒绝错误主机、符号链接候选目录或非 Atlas unit。它检查 systemd 实际解析的 `TimeoutStopSec=2h 15min`、`enabled/active`、主进程状态及 10 秒稳定窗口。运行需要 `ATLAS_E0_SSH_CONFIG` 和 `ATLAS_E0_MANAGER_HOSTKEY_SHA256`。该验收不会创建策略或恢复点，因此不证明真实定时触发；主机 NTP 未同步时也不能用于证明 UTC 计划准时性。
+
+```bash
+ATLAS_E0_SSH_CONFIG="$HOME/.ssh/config" \
+ATLAS_E0_MANAGER_HOSTKEY_SHA256='SHA256:...' \
+bash tests/e2e/run_scheduler_systemd_live.sh
+```
+
+### M1 私网指标 Exporter Linux systemd 安装与抓取
+
+`run_metrics_service_live.sh` 严格 pin 控制台确认的 VM116 ED25519 指纹，将当前候选源码放入既有隔离候选目录，并只通过正式 06 参数入口 `--protection-metrics-service-install` 安装/更新受管 systemd user unit。它复用 VM116 当前 P3 policy/history/profile 目录，绑定该主机 RFC1918 地址 `10.20.1.20:9811`；脚本不会读取/改写 Kubernetes 集群、Prometheus 或策略数据。安装后在 VM116 本机检查 Bearer 缺失返回 401、读取 owner-only token 访问 `/metrics` 返回 200 且包含 M1 exposition、unit enabled/active 且 10 秒稳定。token 值只在远端 Python 进程内读取，不输出到日志。测试保留受管 exporter service 和 token 文件供后续 Prometheus 接入；监控中心 Secret/ScrapeConfig、跨集群网络 scrape、规则求值及真实通知仍需单独验收。
+
+运行需要 `ATLAS_E0_SSH_CONFIG` 与 VM116 控制台确认的 `ATLAS_E0_MANAGER_HOSTKEY_SHA256`：
+
+```bash
+ATLAS_E0_SSH_CONFIG="$HOME/.ssh/config" \
+ATLAS_E0_MANAGER_HOSTKEY_SHA256='SHA256:...' \
+bash tests/e2e/run_metrics_service_live.sh
+```
+
+2026-12-05 在 VM116 实测通过：正式 06 install 返回受管 unit 和 token 文件路径；unit `enabled/active` 且 `NRestarts=0`，无令牌请求返回 401，持本机私有 token 的请求返回 200 并含预期 M1 exposition。token 未输出。此验收没有把 Secret/ScrapeConfig 发布到监控集群。
+
+### P4 本机 KEK 加密 Profile 兼容性
+
+`run_age_reference_live.sh` 使用严格 pin 的 VM116 连接，在随机临时目录中运行当前仓库的 P4 代码和 VM 已安装的真实 `age`：生成合成旧明文 profile 并验证首次读取迁移为密文；创建合成 S3 凭据并验证加密存储及解密往返；隔离移走临时 KEK 后，解密必须失败且不生成替代密钥。随后确认现有 scheduler unit 仍 active、`NRestarts=0`。脚本不读取、改写或迁移 VM116 正式 profile，不创建策略，也不触发备份；临时 profile、KEK 和代码目录均在退出时清理。
+
+运行需要 `ATLAS_E0_SSH_CONFIG` 与 VM116 控制台确认的 `ATLAS_E0_MANAGER_HOSTKEY_SHA256`：
+
+```bash
+ATLAS_E0_SSH_CONFIG="$HOME/.ssh/config" \
+ATLAS_E0_MANAGER_HOSTKEY_SHA256='SHA256:...' \
+bash tests/e2e/run_age_reference_live.sh
+```
+
+该冒烟仅验证隔离 fixture 的真实 age 加密兼容性与服务不受影响。它不证明 VM116 存在正式已登记的凭据、真实策略可消费凭据，或调度服务已完成备份；正式 profile/KEK 目录为空时，不可声称完成了存量配置升级。
+
+### P3 管理机重启后的 systemd 恢复
+
+`run_scheduler_reboot_live.sh` 只允许重启固定 VM116。重启前严格 pin 主机指纹并要求仓库管理的 unit 已 enabled/active、user linger 已启用、免密 sudo 可用、策略目录为空且调度 SQLite 无计划；否则不重启。重启后要求 SSH 恢复、启动时间改变、unit 自动回到 enabled/active、停止期限仍为 `2h 15min`，并通过 10 秒稳定检查。脚本不会创建策略或触发备份。需要 `ATLAS_E0_SSH_CONFIG` 与 `ATLAS_E0_MANAGER_HOSTKEY_SHA256`；监控中心离线和真实计划触发仍需单独验收。
+
+```bash
+ATLAS_E0_SSH_CONFIG="$HOME/.ssh/config" \
+ATLAS_E0_MANAGER_HOSTKEY_SHA256='SHA256:...' \
+bash tests/e2e/run_scheduler_reboot_live.sh
+```
+
+### 0.5.0 C2 集群 kubeconfig 导出
+
+`python3 tests/e2e/proxmox_c2_kubeconfig.py` 仅通过已固定 PVE SSH 指纹和 QEMU Guest Agent 读取固定 VM142 的 `/etc/kubernetes/admin.conf`。它核验 VM 名称/归属、运行状态、`cp1` 主机名与 `.34` 地址，再要求 kubeconfig endpoint 为 `https://10.20.1.39:6443`；文件原子写入 `~/.kube/atlas-kubekit-050-c2.config`，权限为 `0600`，已有目标或权限过宽的输出目录会被拒绝。它不会打印 kubeconfig、修改集群或覆盖当前默认 kubeconfig。使用时明确指定 `KUBECONFIG="$HOME/.kube/atlas-kubekit-050-c2.config"`；只读核验集群 API TLS 和客户端认证成功后，再通过正式 `03-install-addons.sh`/06 入口执行集群变更。该导出路径已在 VM142 实测；本地定向 4 项与仓库全量验证通过。
+
+### 0.4.0 监控验证 VM 启停与地址冲突保护
+
+`proxmox_monitoring_lab.py --inspect` 通过已固定的 PVE 指纹只读核对旧监控 VM133–140、当前 0.5.0 C2 VM142–148 的名称、运行状态和 Guest Agent IPv4。`--start --confirm 'START ATLAS MONITORING VM133-140'` 只在 VM 所有权/CPU/内存/bridge 均匹配、PVE 内存+空闲 Swap 保留量满足门槛，并且 PVE 上所有接入实验网桥的运行 VM 均可通过 Guest Agent 完成地址探测且没有活动地址冲突时，按 LB→控制面→worker 顺序启动既有 VM；探测缺失时 fail closed。它不创建、删除、重置或改配 VM。若本次启动后需要恢复原停机状态，可使用 `--rollback-start --confirm 'ROLLBACK START ATLAS MONITORING VM133-140'`，仅对该固定 VM 清单发送 ACPI 正常关机并核验停止，不使用强制停止。
+
+新地址段候选可用 `python3 tests/e2e/proxmox_monitoring_lab.py --survey-addresses 10.20.1.50 10.20.1.51 ...` 只读调查。它读取 PVE 上网桥关联 VM 的运行 Guest Agent 地址、cloud-init 静态地址和邻居表，并向候选地址各发一个 ICMP echo。输出仅表示观察到或未观察到占用信号；无 ICMP 响应/邻居项不等于空闲，仍须核对路由器 DHCP 租约、静态地址登记及非 PVE 设备。该模式不启动 VM、不配置 IP，也不改变路由器/DHCP。
+
+本地验收中实际发现旧监控节点地址 `.34–.41` 与 0.5.0 VM142–148 的节点地址重叠，`.43` VIP 也同时由监控 LB1 与 C2 恢复 LB 配置；因此 VM133–140 已由仓库脚本正常关机并恢复为初始停机状态。之后将地址预检扩展为扫描所有接入实验网桥的运行 VM；探测失败时拒绝启动。该检查仅证明 PVE 管理的运行 VM 地址不冲突，不证明路由器租约或网段内其他物理设备没有占用。监控集群重新分配独立地址并确认与活动 VM/VIP 无冲突前，不应启动这组旧 VM，也不能据此声称 M1/M2 实机验收通过。需要 `ATLAS_E0_SSH_CONFIG`，PVE 指纹固定在脚本常量并与 `ssh_host_pin.sh` 严格核对。
+
+### M1 Bearer exporter 的 06 CLI 隔离集成测试
+
+```bash
+python3 tests/e2e/monitoring_operator.py \
+  --kind /path/to/kind --confirm atlas-monitor-e2e --protection-metrics
+```
+
+该模式在一次性 Kind 集群中按生产中心 selector 安装固定版本的 Prometheus Operator，再启动同集群的受保护测试 exporter，并调用正式 06 change-plan/apply 发布 Bearer Secret 与 ScrapeConfig。验收计划和命令输出不含 token，检查受管资源身份，确认 CLI 按设计返回 `PASS` + `UNVERIFIED`，随后直接查询 Prometheus，要求目标 `up` 且测试样本为 1。脚本需 Docker 与缓存的 Kind/Prometheus/Python 镜像；启用该模式时会为临时 Chart 资源增加 Python 镜像。
+
+这是对 Kubernetes API、06 发布链路、Secret 引用和认证抓取的真实集成测试，但 exporter 与 Prometheus 位于同一个临时 Kind 集群。它不证明 VM116 exporter 到独立监控集群的跨主机网络、生产 Secret 生命周期、规则 firing/resolved 或通知送达；结束后脚本验证并清理本轮 Kind 集群和容器。

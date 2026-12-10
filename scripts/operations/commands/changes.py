@@ -29,8 +29,9 @@ def configuration(args, context):
 
 
 def plan_parameters(args, context):
-    config = configuration(args, context)
-    return CAPABILITIES[args.operation].from_arguments(args, config, context)
+    capability = CAPABILITIES[args.operation]
+    config = None if getattr(capability, "REQUIRES_CONFIGURATION", True) is False else configuration(args, context)
+    return capability.from_arguments(args, config, context)
 
 
 def perform(args, tr, run_context):
@@ -116,6 +117,9 @@ def perform(args, tr, run_context):
             rows.append(Finding("monitoring-robot-delivery", "UNVERIFIED", "ops.monitoring.robot_unverified"))
         elif plan.capability == "monitoring-relay-metrics":
             rows.append(Finding("monitoring-relay-metrics", "UNVERIFIED", "ops.monitoring.relay_metrics_unverified"))
+        elif plan.capability == "monitoring-protection-metrics":
+            rows.append(Finding("monitoring-protection-metrics", "UNVERIFIED",
+                                "ops.monitoring.protection_metrics_unverified"))
         elif plan.capability == "monitoring-cilium-collection":
             rows.append(Finding("monitoring-collection", "UNVERIFIED", "ops.monitoring.cilium_unverified"))
         elif plan.capability == "monitoring-network-probes":
@@ -161,6 +165,9 @@ def perform(args, tr, run_context):
             rows.append(Finding("monitoring-robot-delivery", "UNVERIFIED", "ops.monitoring.robot_unverified"))
         elif details.get("capability") == "monitoring-relay-metrics" and details["state"] == "succeeded":
             rows.append(Finding("monitoring-relay-metrics", "UNVERIFIED", "ops.monitoring.relay_metrics_unverified"))
+        elif details.get("capability") == "monitoring-protection-metrics" and details["state"] == "succeeded":
+            rows.append(Finding("monitoring-protection-metrics", "UNVERIFIED",
+                                "ops.monitoring.protection_metrics_unverified"))
         elif details.get("capability") == "monitoring-cilium-collection" and details["state"] == "succeeded":
             rows.append(Finding("monitoring-collection", "UNVERIFIED", "ops.monitoring.cilium_unverified"))
         elif details.get("capability") == "monitoring-network-probes" and details["state"] == "succeeded":

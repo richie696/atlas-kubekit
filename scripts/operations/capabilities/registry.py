@@ -22,6 +22,7 @@ from . import monitoring_network_probes
 from . import monitoring_silence
 from . import monitoring_inhibition
 from . import monitoring_resource_remove
+from . import monitoring_protection_metrics
 from . import monitoring_systemd
 from . import monitoring_systemd_remove
 from ..lifecycle import maintenance, upgrade, join, retire, replace
@@ -69,5 +70,6 @@ CAPABILITIES = MappingProxyType(
         "monitoring-silence": monitoring_silence,
         "monitoring-inhibition": monitoring_inhibition,
         "monitoring-resource-remove": monitoring_resource_remove,
+        "monitoring-protection-metrics": monitoring_protection_metrics,
     }
 )

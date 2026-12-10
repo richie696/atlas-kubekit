@@ -24,8 +24,9 @@ class BackupRun(TypedDict):
 
 
 VERSION = "backup-run/v1beta1"
-_FAILURE_CODES = ("source-unavailable", "credential-rejected", "target-unreachable",
-                  "integrity-failed", "request-conflict", "engine-failed")
+FAILURE_CODES = ("source-unavailable", "credential-rejected", "target-unreachable",
+                 "integrity-failed", "request-conflict", "engine-failed")
+PUBLICATION_UNKNOWN_CODE = "publication-unconfirmed"
 
 
 def read_run(record: object) -> BackupRun:
@@ -51,10 +52,10 @@ def read_run(record: object) -> BackupRun:
     elif point is not None:
         invalid()
     if state == "failed":
-        if error not in _FAILURE_CODES:
+        if error not in FAILURE_CODES:
             invalid()
     elif state == "publication-unknown":
-        if error != "publication-unconfirmed":
+        if error != PUBLICATION_UNKNOWN_CODE:
             invalid()
     elif state not in ("running", "published") or error is not None:
         invalid()

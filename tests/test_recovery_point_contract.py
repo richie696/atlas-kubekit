@@ -26,6 +26,10 @@ class RecoveryPointContractTest(unittest.TestCase):
                 self.assertIsNot(point["artifact"], row["artifact"])
         self.assertEqual(self.control["artifact"]["fileName"], "payload.tar.age")
         self.assertEqual(self.volume["artifact"]["backupId"], "backup-lab-01")
+        versioned = dict(self.pg, artifact=dict(
+            self.pg["artifact"], recoveryKeyRef="age/restore-manager@v3"))
+        self.assertEqual(read_manifest(versioned)["artifact"]["recoveryKeyRef"],
+                         "age/restore-manager@v3")
 
     def test_receipt_loss_replay_preserves_publishing_attempt(self):
         point = read_manifest(self.pg)

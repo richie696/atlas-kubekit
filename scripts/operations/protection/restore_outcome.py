@@ -53,6 +53,8 @@ _CHECK_IDS = frozenset(
     (
         "target-api-readable",
         "target-api-write",
+        "source-physical-isolation",
+        "sensitive-stage-cleanup",
         "file-content-match",
         "file-write",
         "database-record-match",
@@ -60,6 +62,13 @@ _CHECK_IDS = frozenset(
         "database-write",
     )
 )
+_REQUIRED_SUCCESS_CHECKS = {
+    "control-plane": frozenset(("target-api-readable", "target-api-write")),
+    "persistentvolumeclaim": frozenset(("file-content-match", "file-write")),
+    "postgresql": frozenset((
+        "database-record-match", "database-constraints-preserved", "database-write",
+    )),
+}
 _FAILURE_CODES = frozenset(
     (
         "target-unavailable",
@@ -123,11 +132,32 @@ def read_outcome(value: object) -> RestoreOutcome:
         if evidence_id is not None:
             public_id(evidence_id)
 
-    if state == "succeeded" and (
-        not checks or any(check["status"] != "passed" for check in checks)
-    ):
+    if state == "succeeded" and not has_complete_success_checks(value["objectKind"], checks):
         invalid()
     return cast(RestoreOutcome, deepcopy(value))
+
+
+def has_complete_success_checks(object_kind: str, checks: object) -> bool:
+    """Return whether a result contains the complete, all-passed evidence set for its kind."""
+    required = _REQUIRED_SUCCESS_CHECKS.get(object_kind)
+    if required is None or not isinstance(checks, list):
+        return False
+    found = set()
+    for check in checks:
+        if not isinstance(check, dict) or check.get("status") != "passed":
+            return False
+        check_id = check.get("checkId")
+        optional_control_plane_check = (
+            object_kind == "control-plane" and check_id in ("sensitive-stage-cleanup", "source-physical-isolation")
+        )
+        if (not isinstance(check_id, str)
+                or (check_id not in required and not optional_control_plane_check)):
+            return False
+        if check_id in found:
+            return False
+        if check_id in required:
+            found.add(check_id)
+    return found == required
 
 
 def validate_source_key(cluster_identity: str, object_kind: str, object_id: str) -> None:

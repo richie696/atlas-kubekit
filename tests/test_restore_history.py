@@ -48,8 +48,14 @@ class RestoreOutcomeHistoryTest(unittest.TestCase):
         self.assertTrue(self.store.write(running))
         self.assertFalse(self.store.write(running))
         completed = {**running, "status": "succeeded", "endedAt": "2026-12-01T02:01:10Z",
-                     "checks": [{"checkId": "database-record-match", "status": "passed",
-                                 "evidenceId": "evidence-restore-01"}]}
+                     "checks": [
+                         {"checkId": "database-record-match", "status": "passed",
+                          "evidenceId": "evidence-restore-01"},
+                         {"checkId": "database-constraints-preserved", "status": "passed",
+                          "evidenceId": "evidence-constraints-01"},
+                         {"checkId": "database-write", "status": "passed",
+                          "evidenceId": "evidence-write-01"},
+                     ]}
         self.assertFalse(self.store.write(completed))
         self.assertFalse(self.store.write(completed))
         with self.assertRaises(OperationError):
@@ -119,7 +125,11 @@ class RestoreOutcomeHistoryTest(unittest.TestCase):
     def test_same_named_pvcs_in_different_namespaces_have_separate_histories(self):
         first = {**self.success, "objectKind": "persistentvolumeclaim",
                  "objectId": "11111111-1111-4111-8111-111111111111",
-                 "namespace": "team-a", "objectName": "data"}
+                 "namespace": "team-a", "objectName": "data",
+                 "checks": [
+                     {"checkId": "file-content-match", "status": "passed", "evidenceId": None},
+                     {"checkId": "file-write", "status": "passed", "evidenceId": None},
+                 ]}
         second = {**first, "objectId": "22222222-2222-4222-8222-222222222222",
                   "namespace": "team-b", "restoreRequestId": "restore-other",
                   "restoreRunId": "restore-run-other"}

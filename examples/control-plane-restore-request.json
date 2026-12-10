@@ -1,0 +1,7 @@
+{
+  "schemaVersion": "control-plane-restore-request/v1beta1",
+  "clusterIdentity": "cluster-lab-0001",
+  "recoveryPointId": "point-02",
+  "restoreRequestId": "restore-cp-20261205-01",
+  "restoreTargetId": "cp-dr-isolated-01"
+}

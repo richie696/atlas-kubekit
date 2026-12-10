@@ -344,6 +344,22 @@ def code_config_map(namespace, release):
             "immutable": True, **body}
 
 
+def _relay_probes():
+    command = ["python3", "-c",
+               "import urllib.request; urllib.request.build_opener(urllib.request.ProxyHandler({}))"
+               ".open('http://127.0.0.1:" + str(PORT) + "/-/healthy', timeout=5).close()"]
+    # During a node restart the relay can spend longer importing its bundle
+    # and acquiring CPU. Gate recurring checks on a successful startup probe.
+    return {
+        "startupProbe": {"exec": {"command": command.copy()},
+                         "periodSeconds": 5, "timeoutSeconds": 8, "failureThreshold": 24},
+        "readinessProbe": {"exec": {"command": command.copy()},
+                           "periodSeconds": 10, "timeoutSeconds": 8},
+        "livenessProbe": {"exec": {"command": command.copy()},
+                          "periodSeconds": 15, "timeoutSeconds": 8, "failureThreshold": 4},
+    }
+
+
 def container(image, auth_secret, auth_key, routes):
     image = DEFAULT_IMAGE if image in (None, "") else image
     if not isinstance(image, str) or not IMAGE.fullmatch(image):
@@ -372,14 +388,7 @@ def container(image, auth_secret, auth_key, routes):
                                 "capabilities": {"drop": ["ALL"]}},
             "resources": {"requests": {"cpu": "25m", "memory": "48Mi"},
                           "limits": {"cpu": "250m", "memory": "256Mi"}},
-            "readinessProbe": {"exec": {"command": ["python3", "-c",
-                "import urllib.request; urllib.request.urlopen('http://127.0.0.1:" +
-                str(PORT) + "/-/healthy', timeout=2)"]},
-                "initialDelaySeconds": 2, "periodSeconds": 5, "timeoutSeconds": 3},
-            "livenessProbe": {"exec": {"command": ["python3", "-c",
-                "import urllib.request; urllib.request.urlopen('http://127.0.0.1:" +
-                str(PORT) + "/-/healthy', timeout=2)"]},
-                "initialDelaySeconds": 5, "periodSeconds": 10, "timeoutSeconds": 3}}
+            **_relay_probes()}
 
 
 def merge_container(image, auth_secret, auth_key, route, existing=None):
@@ -590,6 +599,7 @@ def sync_explore_entry(client, namespace, manager_name, release, version, url):
     volumes = updated["spec"]["volumes"]
     idx = next(i for i, vol in enumerate(volumes) if vol["name"] == CODE_VOLUME_NAME)
     volumes[idx] = code_volume(name)
+    _managed_sidecar(updated["spec"]).update(_relay_probes())
     updated["spec"].setdefault("podMetadata", {}).setdefault("annotations", {})[
         "atlas-kubekit.io/relay-config-sha256"] = fingerprint(body)
     if config["data"] != current["data"]:

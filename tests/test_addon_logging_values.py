@@ -70,7 +70,7 @@ class LoggingValuesTests(unittest.TestCase):
         self.assertIn('replacement = "prod-east"', config)
         self.assertEqual(alloy["alloy"]["extraEnv"][0]["valueFrom"]["secretKeyRef"],
                          {"name": "central-loki-token", "key": "token"})
-        self.assertEqual(alloy["volumes"]["extra"][0]["secret"]["secretName"], "central-loki-ca")
+        self.assertEqual(alloy["controller"]["volumes"]["extra"][0]["secret"]["secretName"], "central-loki-ca")
         self.assertNotIn("/loki/api/v1/push", loki["loki"]["storage"]["filesystem"]["chunks_directory"])
 
     def test_remote_loki_requires_https_and_auth_secret(self):

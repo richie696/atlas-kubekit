@@ -19,6 +19,7 @@ STAGES = frozenset(
         "setup-k8s-node.sh",
         "setup-lb.sh",
         "configure-registry-mirror.sh",
+        "configure-control-plane-metrics.sh",
         "init-cluster.sh",
         "install-cilium.sh",
         "create-join-credentials.sh",

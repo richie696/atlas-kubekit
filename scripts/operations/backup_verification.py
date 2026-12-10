@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 from pathlib import Path, PurePosixPath
+import re
 import stat
 import tarfile
 import tempfile
@@ -27,7 +28,7 @@ def _load_object(path):
         raise OperationError("ops.error.integrity") from None
 
 
-def validate_archive(archive, envelope):
+def validate_archive(archive, envelope, *, expected=None, unbound=()):
     members = []
     for member in archive:
         members.append(member)
@@ -57,11 +58,17 @@ def validate_archive(archive, envelope):
         or any(
             manifest.get(k) != envelope.get(k)
             for k in ("runId", "scope", "sourceFingerprint", "coverage", "clusterIdentity")
+            if k not in unbound
         )
         or manifest.get("scope") not in ("configuration", "control-plane")
         or not isinstance(manifest.get("files"), list)
         or not manifest["files"]
     ):
+        raise OperationError("ops.error.integrity")
+    if "sourceFingerprint" in unbound and not re.fullmatch(
+            r"[0-9a-f]{64}", manifest.get("sourceFingerprint", "")):
+        raise OperationError("ops.error.integrity")
+    if expected is not None and any(manifest.get(key) != value for key, value in expected.items()):
         raise OperationError("ops.error.integrity")
     expected_coverage = dict(
         configuration=True,

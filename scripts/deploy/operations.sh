@@ -32,7 +32,7 @@ atlas_deploy_copy_operations_runtime() {
   local node="$1"
   [ "$node" != "$SELF" ] || return 0
   tar --exclude='__pycache__' -C "$LIB" -cf - scripts/operations scripts/lib VERSION \
-    | remote "$node" "sudo -n tar -xf - -C $(q "$LIB")" \
+    | remote_input "$node" "sudo -n tar -xf - -C $(q "$LIB")" \
     || die "$(atlas_t phase02.config.missing_tool)"
 }
 

@@ -34,6 +34,27 @@ GROUPS = (
             "restore-execute",
             "restore-rehearse",
             "protection-status",
+            "protection-profile-save",
+            "control-plane-restore-preflight",
+            "control-plane-restore",
+            "control-plane-source-isolation-preflight",
+            "protection-postgresql-restore",
+            "protection-longhorn-restore",
+            "protection-policy-save",
+            "protection-policy-show",
+            "protection-policy-list",
+            "protection-backup-run",
+            "protection-schedule-sync",
+            "protection-scheduler-service-install",
+            "protection-scheduler-service-status",
+            "protection-scheduler-service-remove",
+            "protection-metrics-service-install",
+            "protection-metrics-service-status",
+            "protection-metrics-service-remove",
+            "recovery-points-list",
+            "recovery-point-fetch",
+            "protection-retention-preview",
+            "protection-retention-execute",
         ),
     ),
 )
@@ -65,6 +86,361 @@ def connection(args, tr):
 
 def configure(args, tr):
     action = args.action
+    if action == "recovery-points-list":
+        args.recovery_cluster_identity = ask(
+            tr, "ops.protection.cluster_identity", args.recovery_cluster_identity
+        )
+        kind = select(
+            tr,
+            (("all", "ops.protection.all_kinds"),) + tuple(
+                (value, "ops.protection.kind." + value)
+                for value in ("control-plane", "persistentvolumeclaim", "postgresql")
+            ),
+            "ops.protection.object_kind",
+        )
+        if not kind:
+            return False
+        args.recovery_object_kind = None if kind == "all" else kind
+        for field, key in (
+            ("recovery_object_id", "object_id"),
+            ("recovery_namespace", "namespace"),
+            ("recovery_object_name", "object_name"),
+            ("recovery_at_or_before", "data_at_or_before"),
+        ):
+            setattr(args, field, ask(tr, "ops.protection." + key, getattr(args, field)))
+        return bool(args.recovery_cluster_identity)
+    if action == "recovery-point-fetch":
+        args.recovery_cluster_identity = ask(
+            tr, "ops.protection.cluster_identity", args.recovery_cluster_identity
+        )
+        args.recovery_point_id = ask(
+            tr, "ops.protection.recovery_point_id", args.recovery_point_id
+        )
+        args.recovery_destination = ask(
+            tr, "ops.protection.recovery_destination", args.recovery_destination
+        )
+        return bool(args.recovery_cluster_identity and args.recovery_point_id
+                    and args.recovery_destination)
+    if action.startswith("protection-policy-"):
+        args.policy_dir = ask(tr, "ops.cli.policy_dir", args.policy_dir)
+        if action == "protection-policy-show":
+            args.policy_id = ask(tr, "ops.protection.policy_id", args.policy_id)
+            args.policy_cluster_identity = ask(
+                tr, "ops.protection.cluster_identity_optional", args.policy_cluster_identity
+            )
+        elif action == "protection-policy-save":
+            for field in ("policy_id", "policy_cluster_identity", "policy_object_id", "policy_object_name",
+                          "policy_period_seconds", "policy_retention_count", "policy_target_id",
+                          "policy_credential_ref"):
+                setattr(args, field, ask(tr, "ops.protection." + field.removeprefix("policy_"),
+                                         getattr(args, field)))
+            args.policy_object_kind = select(
+                tr,
+                tuple((kind, "ops.protection.kind." + kind) for kind in (
+                    "control-plane", "persistentvolumeclaim", "postgresql")),
+                "ops.protection.object_kind",
+            )
+            if not args.policy_object_kind:
+                return False
+            args.policy_namespace = (
+                ask(tr, "ops.protection.namespace", args.policy_namespace)
+                if args.policy_object_kind == "persistentvolumeclaim" else None
+            )
+            args.policy_source_config_ref = (
+                ask(tr, "ops.protection.source_config_ref", args.policy_source_config_ref)
+                if args.policy_object_kind == "postgresql" else None
+            )
+            args.policy_recovery_key_ref = (
+                ask(tr, "ops.protection.recovery_key_ref", args.policy_recovery_key_ref)
+                if args.policy_object_kind in ("control-plane", "postgresql") else None
+            )
+            try:
+                args.policy_period_seconds = int(args.policy_period_seconds)
+                args.policy_retention_count = int(args.policy_retention_count)
+            except (TypeError, ValueError):
+                print(tr("ops.error.choice"))
+                return False
+            state = select(
+                tr,
+                (("enabled", "ops.protection.enabled"), ("disabled", "ops.protection.disabled")),
+                "ops.protection.policy_state",
+            )
+            if state is None or state is False:
+                return False
+            args.policy_disabled = state == "disabled"
+        return True
+    if action == "protection-backup-run":
+        args.policy_dir = ask(tr, "ops.cli.policy_dir", args.policy_dir) or args.policy_dir
+        args.profile_dir = ask(tr, "ops.cli.profile_dir", args.profile_dir) or args.profile_dir
+        args.policy_cluster_identity = ask(
+            tr, "ops.protection.cluster_identity", args.policy_cluster_identity
+        )
+        args.policy_id = ask(tr, "ops.protection.policy_id", args.policy_id)
+        args.request_id = ask(tr, "ops.protection.request_id_optional", args.request_id)
+        return bool(args.policy_cluster_identity and args.policy_id)
+    if action == "protection-profile-save":
+        args.profile_dir = ask(tr, "ops.cli.profile_dir", args.profile_dir) or args.profile_dir
+        args.profile_kind = select(tr, tuple((kind, "ops.protection.profile." + kind)
+            for kind in ("s3-credential", "postgresql-credential", "postgresql-source",
+                         "age-recipient", "s3-target", "postgresql-restore-target",
+                         "control-plane-restore-target", "control-plane-source-target",
+                         "age-private-identity",
+                         "postgresql-restore-verification",
+                         "longhorn-restore-verification", "longhorn-target",
+                         "longhorn-restore-target", "control-plane-source-fence")),
+                         "ops.protection.profile_kind")
+        if not args.profile_kind:
+            return False
+        if args.profile_kind not in ("s3-target", "postgresql-restore-target",
+                                     "control-plane-restore-target",
+                                     "control-plane-source-target",
+                                     "control-plane-source-fence",
+                                     "longhorn-target", "longhorn-restore-target",
+                                     "postgresql-restore-verification",
+                                     "longhorn-restore-verification"):
+            args.profile_reference = ask(tr, "ops.protection.profile_reference", args.profile_reference)
+        if args.profile_kind == "postgresql-source":
+            args.profile_host = ask(tr, "ops.protection.profile_host", args.profile_host)
+            try:
+                args.profile_port = int(ask(tr, "ops.protection.profile_port", args.profile_port))
+            except (TypeError, ValueError):
+                print(tr("ops.error.choice"))
+                return False
+            args.profile_credential_ref = ask(
+                tr, "ops.protection.credential_ref", args.profile_credential_ref)
+            args.profile_tls_ca_path = ask(
+                tr, "ops.protection.profile_tls_ca_path_optional", args.profile_tls_ca_path)
+        elif args.profile_kind == "age-recipient":
+            args.profile_recipient = ask(
+                tr, "ops.protection.profile_recipient", args.profile_recipient)
+        elif args.profile_kind == "s3-target":
+            for field, key in (("profile_target_id", "target_id"), ("profile_endpoint", "profile_endpoint"),
+                               ("profile_bucket", "profile_bucket"), ("profile_region", "profile_region"),
+                               ("profile_credential_ref", "credential_ref")):
+                setattr(args, field, ask(tr, "ops.protection." + key, getattr(args, field)))
+            private_http = select(tr, (("no", "ops.protection.profile.no"),
+                                       ("yes", "ops.protection.profile.yes")),
+                                  "ops.protection.profile_private_http")
+            if private_http is None or private_http is False:
+                return False
+            args.profile_private_http = private_http == "yes"
+        elif args.profile_kind == "postgresql-restore-target":
+            args.profile_target_id = ask(
+                tr, "ops.protection.target_id", args.profile_target_id)
+            args.profile_host = ask(tr, "ops.protection.profile_host", args.profile_host)
+            try:
+                args.profile_port = int(ask(
+                    tr, "ops.protection.profile_port", args.profile_port))
+            except (TypeError, ValueError):
+                print(tr("ops.error.choice"))
+                return False
+            args.profile_credential_ref = ask(
+                tr, "ops.protection.credential_ref", args.profile_credential_ref)
+            args.profile_tls_ca_path = ask(
+                tr, "ops.protection.profile_tls_ca_path_optional", args.profile_tls_ca_path)
+            isolated = select(tr, (("no", "ops.protection.profile.no"),
+                                   ("yes", "ops.protection.profile.yes")),
+                              "ops.protection.profile_isolated")
+            if isolated != "yes":
+                return False
+            args.profile_isolated = True
+        elif args.profile_kind == "control-plane-restore-target":
+            args.profile_target_id = ask(
+                tr, "ops.protection.target_id", args.profile_target_id)
+            args.profile_control_plane_host = ask(
+                tr, "ops.protection.profile_control_plane_host",
+                args.profile_control_plane_host)
+            args.profile_ssh_user = ask(
+                tr, "ops.protection.profile_ssh_user", args.profile_ssh_user)
+            try:
+                args.profile_ssh_port = int(ask(
+                    tr, "ops.protection.profile_ssh_port", args.profile_ssh_port))
+            except (TypeError, ValueError):
+                print(tr("ops.error.choice"))
+                return False
+            args.profile_host_key_fingerprint = ask(
+                tr, "ops.protection.profile_host_key_fingerprint",
+                args.profile_host_key_fingerprint)
+            args.profile_ssh_identity_file = ask(
+                tr, "ops.protection.profile_ssh_identity_file",
+                args.profile_ssh_identity_file)
+            args.profile_api_vip = ask(
+                tr, "ops.protection.profile_api_vip", args.profile_api_vip)
+            isolated = select(tr, (("no", "ops.protection.profile.no"),
+                                   ("yes", "ops.protection.profile.yes")),
+                              "ops.protection.profile_isolated")
+            if isolated != "yes":
+                return False
+            args.profile_isolated = True
+        elif args.profile_kind == "postgresql-restore-verification":
+            args.profile_target_id = ask(tr, "ops.protection.target_id", args.profile_target_id)
+            args.profile_verification_file = ask(
+                tr, "ops.protection.profile_verification_file", args.profile_verification_file)
+        elif args.profile_kind == "longhorn-restore-verification":
+            args.profile_target_id = ask(tr, "ops.protection.target_id", args.profile_target_id)
+            args.profile_recovery_point_id = ask(
+                tr, "ops.protection.profile_recovery_point_id", args.profile_recovery_point_id)
+            args.profile_verification_file = ask(
+                tr, "ops.protection.profile_verification_file", args.profile_verification_file)
+        elif args.profile_kind == "longhorn-target":
+            args.profile_target_id = ask(
+                tr, "ops.protection.target_id", args.profile_target_id)
+            args.profile_longhorn_backup_target_name = ask(
+                tr, "ops.protection.profile_longhorn_backup_target_name",
+                args.profile_longhorn_backup_target_name)
+            connection(args, tr)
+        elif args.profile_kind == "longhorn-restore-target":
+            args.profile_target_id = ask(
+                tr, "ops.protection.target_id", args.profile_target_id)
+            connection(args, tr)
+        elif args.profile_kind == "control-plane-source-target":
+            args.profile_target_id = ask(tr, "ops.protection.target_id", args.profile_target_id)
+            args.profile_source_cluster_identity = ask(
+                tr, "ops.protection.profile_source_cluster_identity",
+                args.profile_source_cluster_identity)
+            args.profile_control_plane_host = ask(
+                tr, "ops.protection.profile_source_control_plane_host",
+                args.profile_control_plane_host)
+            args.profile_ssh_user = ask(tr, "ops.protection.profile_source_ssh_user",
+                                        args.profile_ssh_user)
+            try:
+                args.profile_ssh_port = int(ask(
+                    tr, "ops.protection.profile_ssh_port", args.profile_ssh_port))
+            except (TypeError, ValueError):
+                print(tr("ops.error.choice"))
+                return False
+            args.profile_host_key_fingerprint = ask(
+                tr, "ops.protection.profile_source_host_key_fingerprint",
+                args.profile_host_key_fingerprint)
+            args.profile_ssh_identity_file = ask(
+                tr, "ops.protection.profile_ssh_identity_file", args.profile_ssh_identity_file)
+            args.profile_api_vip = ask(tr, "ops.protection.profile_source_api_vip",
+                                       args.profile_api_vip)
+        elif args.profile_kind == "control-plane-source-fence":
+            args.profile_target_id = ask(tr, "ops.protection.target_id", args.profile_target_id)
+            args.profile_source_cluster_identity = ask(
+                tr, "ops.protection.profile_source_cluster_identity", args.profile_source_cluster_identity)
+            args.profile_fence_asset_id = ask(tr, "ops.protection.profile_fence_asset_id", args.profile_fence_asset_id)
+            args.profile_fence_signer_key_file = ask(
+                tr, "ops.protection.profile_fence_signer_key_file", args.profile_fence_signer_key_file)
+        elif args.profile_kind == "age-private-identity":
+            args.profile_identity_file = ask(
+                tr, "ops.protection.profile_identity_file", args.profile_identity_file)
+        return True
+    if action == "control-plane-restore-preflight":
+        args.profile_dir = ask(tr, "ops.cli.profile_dir", args.profile_dir) or args.profile_dir
+        args.control_plane_restore_target_id = ask(
+            tr, "ops.cli.control_plane_restore_target_id", args.control_plane_restore_target_id
+        )
+        return bool(args.control_plane_restore_target_id)
+    if action == "control-plane-source-isolation-preflight":
+        args.profile_dir = ask(tr, "ops.cli.profile_dir", args.profile_dir) or args.profile_dir
+        args.control_plane_source_cluster_identity = ask(
+            tr, "ops.protection.profile_source_cluster_identity",
+            args.control_plane_source_cluster_identity)
+        args.control_plane_source_target_id = ask(
+            tr, "ops.cli.control_plane_source_target_id",
+            args.control_plane_source_target_id)
+        if not (args.control_plane_source_cluster_identity and args.control_plane_source_target_id):
+            return False
+        args.control_plane_source_fence_evidence = ask(
+            tr, "ops.cli.control_plane_source_fence_evidence",
+            getattr(args, "control_plane_source_fence_evidence", None))
+        return True
+    if action == "control-plane-restore":
+        for field, key in (("profile_dir", "profile_dir"),
+                           ("protection_artifact_dir", "protection_artifact_dir"),
+                           ("protection_history_dir", "protection_history_dir")):
+            setattr(args, field, ask(tr, "ops.cli." + key, getattr(args, field))
+                    or getattr(args, field))
+        args.control_plane_restore_request_file = ask(
+            tr, "ops.cli.control_plane_restore_request_file",
+            args.control_plane_restore_request_file)
+        args.control_plane_restore_s3_target_id = ask(
+            tr, "ops.cli.control_plane_restore_s3_target_id",
+            args.control_plane_restore_s3_target_id)
+        if not (args.control_plane_restore_request_file and args.control_plane_restore_s3_target_id):
+            return False
+        args.control_plane_source_fence_evidence = ask(
+            tr, "ops.cli.control_plane_source_fence_evidence",
+            getattr(args, "control_plane_source_fence_evidence", None))
+        return True
+    if action == "protection-postgresql-restore":
+        for field, key in (("profile_dir", "profile_dir"),
+                           ("protection_artifact_dir", "protection_artifact_dir"),
+                           ("protection_history_dir", "protection_history_dir")):
+            setattr(args, field, ask(tr, "ops.cli." + key, getattr(args, field))
+                    or getattr(args, field))
+        args.postgresql_restore_request_file = ask(
+            tr, "ops.cli.postgresql_restore_request_file", args.postgresql_restore_request_file)
+        args.postgresql_restore_s3_target_id = ask(
+            tr, "ops.cli.postgresql_restore_s3_target_id", args.postgresql_restore_s3_target_id)
+        return bool(args.postgresql_restore_request_file
+                    and args.postgresql_restore_s3_target_id)
+    if action == "protection-longhorn-restore":
+        for field, key in (("profile_dir", "profile_dir"),
+                           ("protection_artifact_dir", "protection_artifact_dir"),
+                           ("protection_history_dir", "protection_history_dir")):
+            setattr(args, field, ask(tr, "ops.cli." + key, getattr(args, field))
+                    or getattr(args, field))
+        args.longhorn_restore_request_file = ask(
+            tr, "ops.cli.longhorn_restore_request_file", args.longhorn_restore_request_file)
+        args.longhorn_restore_s3_target_id = ask(
+            tr, "ops.cli.longhorn_restore_s3_target_id", args.longhorn_restore_s3_target_id)
+        return bool(args.longhorn_restore_request_file and args.longhorn_restore_s3_target_id)
+    if action == "protection-schedule-sync":
+        args.policy_dir = ask(tr, "ops.cli.policy_dir", args.policy_dir) or args.policy_dir
+        args.schedule_dir = ask(tr, "ops.cli.schedule_dir", args.schedule_dir) or args.schedule_dir
+        return True
+    if action == "protection-scheduler-service-install":
+        for field, key in (("policy_dir", "policy_dir"),
+                           ("protection_history_dir", "protection_history_dir"),
+                           ("profile_dir", "profile_dir"),
+                           ("protection_artifact_dir", "protection_artifact_dir"),
+                           ("schedule_dir", "schedule_dir")):
+            setattr(args, field, ask(tr, "ops.cli." + key, getattr(args, field))
+                    or getattr(args, field))
+        return True
+    if action == "protection-scheduler-service-remove":
+        args.confirm = ask(tr, "ops.protection.scheduler_service_confirm", args.confirm)
+        return True
+    if action == "protection-metrics-service-install":
+        for field, key in (("policy_dir", "policy_dir"),
+                           ("protection_history_dir", "protection_history_dir"),
+                           ("profile_dir", "profile_dir"),
+                           ("metrics_bind_address", "metrics_bind_address")):
+            setattr(args, field, ask(tr, "ops.cli." + key, getattr(args, field))
+                    or getattr(args, field))
+        try:
+            args.metrics_port = int(ask(tr, "ops.cli.metrics_port", args.metrics_port))
+        except (TypeError, ValueError):
+            print(tr("ops.error.choice"))
+            return False
+        return bool(args.metrics_bind_address)
+    if action == "protection-metrics-service-remove":
+        args.confirm = ask(tr, "ops.protection.metrics_service_confirm", args.confirm)
+        return True
+    if action.startswith("protection-retention-"):
+        args.policy_dir = ask(tr, "ops.cli.policy_dir", args.policy_dir) or args.policy_dir
+        args.retention_plan_dir = ask(
+            tr, "ops.cli.retention_plan_dir", args.retention_plan_dir
+        ) or args.retention_plan_dir
+        args.retention_cluster_identity = ask(
+            tr, "ops.protection.cluster_identity", args.retention_cluster_identity
+        )
+        args.retention_policy_id = ask(
+            tr, "ops.protection.policy_id", args.retention_policy_id
+        )
+        if action == "protection-retention-execute":
+            args.retention_plan_id = ask(
+                tr, "ops.protection.retention_plan_id", args.retention_plan_id
+            )
+            args.retention_confirm = ask(
+                tr, "ops.protection.retention_confirm", args.retention_confirm
+            )
+        return bool(args.retention_cluster_identity and args.retention_policy_id
+                    and (action != "protection-retention-execute"
+                         or (args.retention_plan_id and args.retention_confirm)))
     if action.startswith("materials-"):
         if action == "materials-prepare":
             args.config = ask(tr, "ops.cli.config", args.config)
@@ -290,6 +666,16 @@ def configure(args, tr):
                     except (TypeError, ValueError):
                         print(tr("ops.error.choice"))
                         return False
+        elif args.operation == "monitoring-protection-metrics":
+            args.monitoring_namespace = ask(tr, "ops.monitoring.namespace", args.monitoring_namespace)
+            args.monitoring_prometheus_name = ask(
+                tr, "ops.monitoring.prometheus_name", args.monitoring_prometheus_name)
+            args.monitoring_protection_target = ask(
+                tr, "ops.monitoring.protection_target", args.monitoring_protection_target)
+            args.monitoring_protection_token_file = ask(
+                tr, "ops.monitoring.protection_token_file", args.monitoring_protection_token_file)
+            return bool(args.monitoring_prometheus_name and args.monitoring_protection_target
+                        and args.monitoring_protection_token_file)
         elif args.operation == "monitoring-systemd-collection":
             return True
         elif args.operation == "monitoring-systemd-remove":

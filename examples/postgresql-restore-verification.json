@@ -1,0 +1,23 @@
+{
+  "schemaVersion": "postgresql-restore-verification/v1",
+  "restoreTargetId": "pg-dr-isolated",
+  "knownRows": [
+    {
+      "schema": "public",
+      "table": "inventory",
+      "match": {"sku": "SKU-001"},
+      "expected": {"quantity": 7, "active": true}
+    }
+  ],
+  "constraints": [
+    {"schema": "public", "table": "inventory", "name": "inventory_pkey"},
+    {"schema": "public", "table": "inventory", "name": "inventory_quantity_check"}
+  ],
+  "writeProbe": {
+    "schema": "atlas_kubekit",
+    "table": "restore_verification_probe",
+    "keyColumn": "probe_id",
+    "valueColumn": "probe_value",
+    "valuePrefix": "restore-drill"
+  }
+}

@@ -52,6 +52,27 @@ def parser_for(lang):
         "materials-verify",
         "materials-import",
         "protection-status",
+        "protection-profile-save",
+        "control-plane-restore-preflight",
+        "control-plane-restore",
+        "control-plane-source-isolation-preflight",
+        "protection-postgresql-restore",
+        "protection-longhorn-restore",
+        "protection-policy-save",
+        "protection-policy-show",
+        "protection-policy-list",
+        "protection-backup-run",
+        "protection-schedule-sync",
+        "protection-scheduler-service-install",
+        "protection-scheduler-service-status",
+        "protection-scheduler-service-remove",
+        "protection-metrics-service-install",
+        "protection-metrics-service-status",
+        "protection-metrics-service-remove",
+        "protection-retention-preview",
+        "protection-retention-execute",
+        "recovery-points-list",
+        "recovery-point-fetch",
         "monitoring-inspect",
         "monitoring-coverage",
         "monitoring-observer-status",
@@ -83,6 +104,8 @@ def parser_for(lang):
     parser.add_argument("--monitoring-scope-file", help=tr("ops.monitoring.coverage_scope_file"))
     parser.add_argument("--monitoring-namespace", default="monitoring", help=tr("ops.monitoring.namespace"))
     parser.add_argument("--monitoring-prometheus-name", help=tr("ops.monitoring.prometheus_name"))
+    parser.add_argument("--monitoring-protection-target", help=tr("ops.monitoring.protection_target"))
+    parser.add_argument("--monitoring-protection-token-file", help=tr("ops.monitoring.protection_token_file"))
     for field in ("alertmanager-name", "alertmanager-version", "smtp-host", "email-sender",
                   "email-recipient", "email-username", "email-secret", "email-secret-key"):
         parser.add_argument("--monitoring-" + field, help=tr("ops.monitoring." + field.replace('-', '_')))
@@ -225,6 +248,139 @@ def parser_for(lang):
     parser.add_argument("--identity", help=tr("ops.cli.identity"))
     parser.add_argument("--restore-target", help=tr("ops.cli.restore_target"))
     parser.add_argument("--confirm", help=tr("ops.cli.confirm"))
+    parser.add_argument("--metrics-bind-address", help=tr("ops.cli.metrics_bind_address"))
+    parser.add_argument("--metrics-port", type=int, default=9811,
+                        help=tr("ops.cli.metrics_port"))
+    parser.add_argument(
+        "--policy-dir",
+        default=str(Path.home() / ".local/state/atlas-kubekit/protection-policies"),
+        help=tr("ops.cli.policy_dir"),
+    )
+    parser.add_argument(
+        "--protection-history-dir",
+        default=str(Path.home() / ".local/state/atlas-kubekit/protection-history"),
+        help=tr("ops.cli.protection_history_dir"),
+    )
+    parser.add_argument(
+        "--protection-artifact-dir",
+        default=str(Path.home() / ".local/state/atlas-kubekit/protection-artifacts"),
+        help=tr("ops.cli.protection_artifact_dir"),
+    )
+    parser.add_argument(
+        "--profile-dir",
+        default=str(Path.home() / ".local/state/atlas-kubekit/protection-profiles"),
+        help=tr("ops.cli.profile_dir"),
+    )
+    parser.add_argument("--profile-kind", choices=("s3-credential", "postgresql-credential",
+                        "postgresql-source", "age-recipient", "s3-target",
+                        "postgresql-restore-target", "control-plane-restore-target",
+                        "control-plane-source-target",
+                        "control-plane-source-fence",
+                        "postgresql-restore-verification",
+                        "age-private-identity", "longhorn-target", "longhorn-restore-target",
+                        "longhorn-restore-verification"),
+                        help=tr("ops.protection.profile_kind"))
+    parser.add_argument("--profile-reference", help=tr("ops.protection.profile_reference"))
+    parser.add_argument("--profile-target-id", help=tr("ops.protection.target_id"))
+    parser.add_argument("--profile-verification-file",
+                        help=tr("ops.protection.profile_verification_file"))
+    parser.add_argument("--profile-endpoint", help=tr("ops.protection.profile_endpoint"))
+    parser.add_argument("--profile-bucket", help=tr("ops.protection.profile_bucket"))
+    parser.add_argument("--profile-region", default="us-east-1",
+                        help=tr("ops.protection.profile_region"))
+    parser.add_argument("--profile-host", help=tr("ops.protection.profile_host"))
+    parser.add_argument("--profile-port", type=int, default=5432,
+                        help=tr("ops.protection.profile_port"))
+    parser.add_argument("--profile-credential-ref", help=tr("ops.protection.credential_ref"))
+    parser.add_argument("--profile-tls-ca-path", help=tr("ops.protection.profile_tls_ca_path"))
+    parser.add_argument("--profile-recipient", help=tr("ops.protection.profile_recipient"))
+    parser.add_argument("--profile-identity-file", help=tr("ops.protection.profile_identity_file"))
+    parser.add_argument("--profile-control-plane-host", help=tr("ops.protection.profile_control_plane_host"))
+    parser.add_argument("--profile-ssh-user", help=tr("ops.protection.profile_ssh_user"))
+    parser.add_argument("--profile-ssh-port", type=int, default=22,
+                        help=tr("ops.protection.profile_ssh_port"))
+    parser.add_argument("--profile-host-key-fingerprint",
+                        help=tr("ops.protection.profile_host_key_fingerprint"))
+    parser.add_argument("--profile-ssh-identity-file",
+                        help=tr("ops.protection.profile_ssh_identity_file"))
+    parser.add_argument("--profile-api-vip", help=tr("ops.protection.profile_api_vip"))
+    parser.add_argument("--profile-source-cluster-identity",
+                        help=tr("ops.protection.profile_source_cluster_identity"))
+    parser.add_argument("--profile-fence-asset-id", help=tr("ops.protection.profile_fence_asset_id"))
+    parser.add_argument("--profile-fence-signer-key-file", help=tr("ops.protection.profile_fence_signer_key_file"))
+    parser.add_argument("--control-plane-restore-target-id",
+                        help=tr("ops.cli.control_plane_restore_target_id"))
+    parser.add_argument("--control-plane-restore-request-file",
+                        help=tr("ops.cli.control_plane_restore_request_file"))
+    parser.add_argument("--control-plane-restore-s3-target-id",
+                        help=tr("ops.cli.control_plane_restore_s3_target_id"))
+    parser.add_argument("--control-plane-restore-confirmation",
+                        help=tr("ops.cli.control_plane_restore_confirmation"))
+    parser.add_argument("--control-plane-source-cluster-identity",
+                        help=tr("ops.protection.profile_source_cluster_identity"))
+    parser.add_argument("--control-plane-source-target-id",
+                        help=tr("ops.cli.control_plane_source_target_id"))
+    parser.add_argument("--control-plane-source-fence-evidence",
+                        help=tr("ops.cli.control_plane_source_fence_evidence"))
+    parser.add_argument("--postgresql-restore-request-file",
+                        help=tr("ops.cli.postgresql_restore_request_file"))
+    parser.add_argument("--postgresql-restore-s3-target-id",
+                        help=tr("ops.cli.postgresql_restore_s3_target_id"))
+    parser.add_argument("--postgresql-restore-confirmation",
+                        help=tr("ops.cli.postgresql_restore_confirmation"))
+    parser.add_argument("--longhorn-restore-request-file",
+                        help=tr("ops.cli.longhorn_restore_request_file"))
+    parser.add_argument("--longhorn-restore-s3-target-id",
+                        help=tr("ops.cli.longhorn_restore_s3_target_id"))
+    parser.add_argument("--longhorn-restore-confirmation",
+                        help=tr("ops.cli.longhorn_restore_confirmation"))
+    parser.add_argument("--profile-recovery-point-id",
+                        help=tr("ops.protection.profile_recovery_point_id"))
+    parser.add_argument("--profile-longhorn-backup-target-name",
+                        help=tr("ops.protection.profile_longhorn_backup_target_name"))
+    parser.add_argument("--profile-isolated", action="store_true",
+                        help=tr("ops.protection.profile_isolated"))
+    parser.add_argument("--profile-private-http", action="store_true",
+                        help=tr("ops.protection.profile_private_http"))
+    parser.add_argument(
+        "--schedule-dir",
+        default=str(Path.home() / ".local/state/atlas-kubekit/protection-schedules"),
+        help=tr("ops.cli.schedule_dir"),
+    )
+    parser.add_argument(
+        "--retention-plan-dir",
+        default=str(Path.home() / ".local/state/atlas-kubekit/retention-plans"),
+        help=tr("ops.cli.retention_plan_dir"),
+    )
+    parser.add_argument("--retention-cluster-identity", help=tr("ops.protection.cluster_identity"))
+    parser.add_argument("--retention-policy-id", help=tr("ops.protection.policy_id"))
+    parser.add_argument("--retention-plan-id", help=tr("ops.protection.retention_plan_id"))
+    parser.add_argument("--retention-confirm", help=tr("ops.protection.retention_confirm"))
+    parser.add_argument("--policy-id", help=tr("ops.protection.policy_id"))
+    parser.add_argument("--request-id", help=tr("ops.protection.request_id"))
+    parser.add_argument("--policy-cluster-identity", help=tr("ops.protection.cluster_identity"))
+    parser.add_argument("--policy-object-kind", choices=("control-plane", "persistentvolumeclaim", "postgresql"),
+                        help=tr("ops.protection.object_kind"))
+    parser.add_argument("--policy-object-id", help=tr("ops.protection.object_id"))
+    parser.add_argument("--policy-namespace", help=tr("ops.protection.namespace"))
+    parser.add_argument("--policy-object-name", help=tr("ops.protection.object_name"))
+    parser.add_argument("--policy-period-seconds", type=int, help=tr("ops.protection.period_seconds"))
+    parser.add_argument("--policy-retention-count", type=int, help=tr("ops.protection.retention_count"))
+    parser.add_argument("--policy-target-id", help=tr("ops.protection.target_id"))
+    parser.add_argument("--policy-credential-ref", help=tr("ops.protection.credential_ref"))
+    parser.add_argument("--policy-source-config-ref", help=tr("ops.protection.source_config_ref"))
+    parser.add_argument("--policy-recovery-key-ref", help=tr("ops.protection.recovery_key_ref"))
+    parser.add_argument("--policy-disabled", action="store_true", help=tr("ops.protection.policy_disabled"))
+    parser.add_argument("--recovery-cluster-identity", help=tr("ops.protection.cluster_identity"))
+    parser.add_argument("--recovery-object-kind",
+                        choices=("control-plane", "persistentvolumeclaim", "postgresql"),
+                        help=tr("ops.protection.object_kind"))
+    parser.add_argument("--recovery-object-id", help=tr("ops.protection.object_id"))
+    parser.add_argument("--recovery-namespace", help=tr("ops.protection.namespace"))
+    parser.add_argument("--recovery-object-name", help=tr("ops.protection.object_name"))
+    parser.add_argument("--recovery-at-or-before", help=tr("ops.protection.data_at_or_before"))
+    parser.add_argument("--recovery-point-id", help=tr("ops.protection.recovery_point_id"))
+    parser.add_argument("--recovery-destination", help=tr("ops.protection.recovery_destination"))
     parser.add_argument("--config", help=tr("ops.cli.config"))
     parser.add_argument("--profile-name", help=tr("ops.cli.profile_name"))
     parser.add_argument(

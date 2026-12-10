@@ -40,7 +40,11 @@ class RestoreOutcomeContractTest(unittest.TestCase):
     def test_same_named_pvcs_in_different_namespaces_are_scoped_by_uid(self):
         first = {**self.success, "objectKind": "persistentvolumeclaim",
                  "objectId": "11111111-1111-4111-8111-111111111111",
-                 "namespace": "team-a", "objectName": "data"}
+                 "namespace": "team-a", "objectName": "data",
+                 "checks": [
+                     {"checkId": "file-content-match", "status": "passed", "evidenceId": None},
+                     {"checkId": "file-write", "status": "passed", "evidenceId": None},
+                 ]}
         second = {**first, "objectId": "22222222-2222-4222-8222-222222222222",
                   "namespace": "team-b", "restoreRunId": "restore-run-other"}
         summary = summarize_outcomes(
@@ -56,6 +60,28 @@ class RestoreOutcomeContractTest(unittest.TestCase):
         ):
             row = {**self.failure, **fields}
             self.assertEqual(read_outcome(row)["status"], fields["status"])
+
+    def test_success_requires_the_complete_check_set_for_each_object_kind(self):
+        required = {
+            "control-plane": ("target-api-readable", "target-api-write"),
+            "persistentvolumeclaim": ("file-content-match", "file-write"),
+            "postgresql": ("database-record-match", "database-constraints-preserved",
+                           "database-write"),
+        }
+        for object_kind, check_ids in required.items():
+            row = {**self.success, "objectKind": object_kind,
+                   "checks": [{"checkId": check_id, "status": "passed", "evidenceId": None}
+                              for check_id in check_ids]}
+            if object_kind == "persistentvolumeclaim":
+                row.update(objectId="11111111-1111-4111-8111-111111111111",
+                           namespace="team-a", objectName="data")
+            with self.subTest(object_kind=object_kind):
+                self.assertEqual(read_outcome(row)["status"], "succeeded")
+                for missing in check_ids:
+                    incomplete = {**row, "checks": [check for check in row["checks"]
+                                                       if check["checkId"] != missing]}
+                    with self.assertRaises(OperationError):
+                        read_outcome(incomplete)
 
     def test_rejects_invalid_state_checks_and_private_fields(self):
         for fields in (

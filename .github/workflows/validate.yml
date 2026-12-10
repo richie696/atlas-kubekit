@@ -19,10 +19,21 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python }}
+      - name: Ensure OpenSSH test utility on Linux
+        if: runner.os == 'Linux'
+        run: |
+          if ! command -v ssh-keygen >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y openssh-client
+          fi
+      - name: Install age encryption tools
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y age
       - name: Select Bash 4 or newer on macOS
         if: runner.os == 'macOS'
         run: |
           brew install bash
+          brew install age
           echo "$(brew --prefix)/bin" >> "$GITHUB_PATH"
       - run: python -m pip install 'PyYAML>=6,<7'
       - name: Validate source and portable regression

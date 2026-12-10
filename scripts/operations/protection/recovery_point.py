@@ -5,7 +5,7 @@ import re
 from typing import Literal, Optional, TypedDict, Union, cast
 
 from .backup_run import BackupRun, read_run
-from .identity import public_id, utc_timestamp, validate_source
+from .identity import public_id, recovery_key_reference, utc_timestamp, validate_source
 from .schema import invalid
 
 
@@ -75,7 +75,7 @@ def read_manifest(value: object) -> RecoveryPointManifest:
         if artifact.keys() != EncryptedFile.__required_keys__ or artifact["encryption"] != "age":
             invalid()
         public_id(artifact["fileName"])
-        public_id(artifact["recoveryKeyRef"])
+        recovery_key_reference(artifact["recoveryKeyRef"])
         if type(artifact["size"]) is not int or artifact["size"] <= 0:
             invalid()
         _digest(artifact["sha256"])

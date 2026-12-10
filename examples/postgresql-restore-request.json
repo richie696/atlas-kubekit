@@ -1,0 +1,8 @@
+{
+  "schemaVersion": "postgresql-restore-request/v1beta1",
+  "clusterIdentity": "cluster-lab-0001",
+  "recoveryPointId": "rp-example-0001",
+  "restoreRequestId": "restore-request-0001",
+  "restoreTargetId": "pg-isolated-dr",
+  "targetDatabase": "inventory_restore_20261204"
+}
